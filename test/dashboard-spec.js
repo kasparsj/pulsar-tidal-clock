@@ -1268,6 +1268,28 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     expect(writes).toEqual([]);
   });
 
+  it('applies each Tidal length edit once and protects a concurrent settings draft', () => {
+    const origin = clock.startedAt;
+    draftLength('24');
+    publish({ bpm: 120, lengthEdit: { revision: 1, value: '1:00' } });
+    clock.applySettings();
+    expectLogged('Saved settings changed');
+    expect(clock.lengthInput.value).toBe('24');
+    expect(clock.span).toBe(30);
+    clock.applySettings();
+    update({ bpm: 240 });
+    expect(clock.span).toBe(24);
+    update({ lengthEdit: { revision: 2, value: '1:00' } });
+    expect(clock.lengthInput.value).toBe('01:00');
+    expect(clock.span).toBe(60);
+    update({ lengthEdit: { revision: 3, value: '20000000:00' } });
+    expectLogged('setLength rejected');
+    update({ bpm: 120 });
+    expect(clock.span).toBe(60);
+    expect(clock.startedAt).toBe(origin);
+    expect(writes).toEqual([]);
+  });
+
   it('rejects a settings draft after an external end behavior change', () => {
     clock.panel.getItem().querySelector('.tidal-clock-settings-button').click();
     draftLength('24');

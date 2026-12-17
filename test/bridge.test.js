@@ -123,6 +123,29 @@ test('state parser rejects stale, malformed, non-finite and partial snapshots', 
   assert.equal(parseState(valid, session, now).cycle, -0.25);
   assert.equal(parseState(valid, session, now).sampledAt, now);
   for (const invalid of [valid.slice(0,-1),valid.replace('128','NaN'),valid.replace('4.0','0'),valid.replace('online','other'),valid.replace(String(now),String(now-3001))]) assert.throws(() => parseState(invalid, session, now));
+  const v2 = '2' + valid.slice(1);
+  for (const suffix of ['', '1\n', '0\n200\n', '1\n\n', '-1\n200\n', '1\n200\nextra\n']) {
+    assert.throws(() => parseState(v2 + suffix, session, now));
+  }
+});
+
+test('setLength publishes only valid edits and distinguishes repeat calls', {timeout: 15000}, async t => {
+  const { ghci } = fixture(t);
+  const f = ghci();
+  const first = await ready(f);
+  assert.equal(first.lengthEdit, undefined);
+  f.command('setLength "5:00"');
+  await until(() => f.bridge.read().lengthEdit?.value === '5:00');
+  for (const invalid of ['00:00', '2:60', '0', '1000000001', '1.5', '10\n20']) {
+    f.command(`setLength ${JSON.stringify(invalid)}`);
+  }
+  f.command('setLength "5:00"');
+  await until(() => f.bridge.read().lengthEdit?.revision === 2);
+  assert.equal(f.child.output.match(/setLength expects/g)?.length, 6);
+  assert.equal(f.bridge.read().bpm, first.bpm);
+  f.command('setLength "200"');
+  await until(() => f.bridge.read().lengthEdit?.value === '200');
+  assert.equal(f.bridge.read().lengthEdit.revision, 3);
 });
 
 test('actual isolated Tidal stream tempo, seek, reset, hush and REPL updates', {timeout: 45000}, async t => {

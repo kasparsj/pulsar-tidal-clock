@@ -102,6 +102,19 @@ let pulsarMillis :: IO Integer
           body <- restore (PulsarBytes.hGet h 513) `PulsarException.finally` PulsarIO.hClose h
           return (Just (if PulsarBytes.length body > 512 then [] else words (PulsarBytes.unpack body)))) (\e -> if PulsarError.isDoesNotExistError e then return Nothing else PulsarException.throwIO e)
     pulsarFinite n = not (isNaN n || isInfinite n)
+    -- Only publish bounded, single-line values. Pulsar checks the resulting
+    -- span against the tempo and meter in the heartbeat that carries the edit.
+    pulsarLength raw = case words raw of
+      [value] -> case break (== ':') value of
+        (digits, rest) | not (null digits) && PulsarList.all PulsarChar.isDigit digits ->
+          let n = read digits :: Integer in case rest of
+            "" | n > 0 && n <= 1000000000 -> Just (show n)
+            [':',a,b] | a >= '0' && a <= '5' && PulsarChar.isDigit b ->
+              let seconds = n * 60 + read [a,b]
+              in if seconds > 0 && seconds < 2^53 then Just (show n ++ [':',a,b]) else Nothing
+            _ -> Nothing
+        _ -> Nothing
+      _ -> Nothing
     pulsarCommand action value = case action of
       "bpm" | pulsarFinite value && value >= 20 && value <= 999 -> Just ("bpm", value)
       "seek" | pulsarFinite value && value >= 0 && value <= 1000000000 -> Just ("seek", value)
@@ -124,6 +137,7 @@ let pulsarMillis :: IO Integer
           cleanup = pulsarClean dir 20
       PulsarPosixDir.createDirectory dir 0o700
       ack <- PulsarRef.newIORef ("-", "none", "")
+      lengthEdit <- PulsarRef.newIORef (0 :: Integer, "")
       recent <- PulsarRef.newIORef []
       published <- PulsarRef.newIORef (-1 :: Integer, 0 :: Integer, ("-", "none", ""))
       lastAccepted <- PulsarRef.newIORef (-1 :: Integer)
@@ -134,10 +148,11 @@ let pulsarMillis :: IO Integer
             return (c,bpm)
           heartbeat seq = do
             (id,status,msg) <- PulsarRef.readIORef ack
+            (revision,value) <- PulsarRef.readIORef lengthEdit
             (c,bpm) <- sample
             now <- pulsarMillis
             ok <- controllable
-            pulsarAtomic dir "state" (unlines ["1",name,show (seq :: Integer),show now,show c,show bpm,show (realToFrac (cBeatsPerCycle cfg) :: Double),if cEnableLink cfg then "1" else "0",if ok then "online" else "conflict",id,status,msg])
+            pulsarAtomic dir "state" (unlines ["2",name,show (seq :: Integer),show now,show c,show bpm,show (realToFrac (cBeatsPerCycle cfg) :: Double),if cEnableLink cfg then "1" else "0",if ok then "online" else "conflict",id,status,msg,show revision,value])
             PulsarRef.writeIORef published (seq,now,(id,status,msg))
             PulsarThread.threadDelay 250000
             heartbeat (seq+1)
@@ -305,7 +320,12 @@ let pulsarMillis :: IO Integer
                   joinWorkers active
                   watchStop [] marker
       _ <- PulsarThread.forkIO (watchStop workers Nothing)
-      return ()
+      return $ \raw -> case pulsarLength raw of
+        Nothing -> ioError (userError "setLength expects a positive MM:SS duration or 1–1000000000 cycles, e.g. \"05:00\" or \"200\"")
+        Just value -> do
+          ok <- controllable
+          PulsarMonad.unless (ok && not (null workers)) (ioError (userError "Start a single active Tidal Clock before calling setLength"))
+          PulsarRef.atomicModifyIORef' lengthEdit (\(revision,_) -> ((revision+1,value),()))
     tidalPulsarStop token = do
       PulsarMonad.unless (pulsarValidToken token) (ioError (userError "Invalid Tidal Clock stop token"))
       let checkDirectory p = do
@@ -330,4 +350,4 @@ let pulsarMillis :: IO Integer
 
 :}
 
-pulsarStart tidalPulsarToken tidal
+setLength <- pulsarStart tidalPulsarToken tidal

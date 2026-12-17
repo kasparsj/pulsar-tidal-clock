@@ -29,6 +29,15 @@ After replacing the old clock package, remove any old `:script …/clock.tidal` 
 
 Click the gear beside **Position (cycle)** to edit **Set length**, **Cycles per section** and **At set end**. Choose **Apply settings** to save them in Pulsar. The defaults are `05:00` (five minutes), eight cycles per section and **Passes**. Section size accepts whole numbers from 1 to 1,000,000.
 
+After **Start Clock**, you can also evaluate either line in a `.tidal` file:
+
+```haskell
+setLength "05:00"  -- five minutes at the current tempo
+setLength "200"    -- 200 cycles
+```
+
+Use quotes for both formats. The clock saves the new length in Pulsar on its next update. You can edit it again from the gear or your file. If you just changed `setcps`, wait for the new BPM to appear before setting a duration.
+
 Both length formats define a fixed **span in cycles**, starting at cycle zero:
 
 - **Duration** (`05:00`): the clock converts seconds × BPM ÷ (60 × beats per cycle) once, using the sample when you apply a changed length or the first online sample if saved offline. Fractional cycles count. At 128 BPM and four beats per cycle, five minutes ends at cycle 160, even if you attach at cycle 70.

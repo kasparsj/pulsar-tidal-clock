@@ -121,8 +121,9 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
       expectSection(8);
       expect(clock.toggle.title).toBe('Elapsed: 00:00');
       origin = clock.startedAt;
-      setLength('00:01');
+      repl.ghci.writeLine('setLength "0:01"');
     });
+    waitsFor(() => clock.lengthInput.value === '00:01', 'duration from Tidal', 5000);
     waitsFor(() => clock.snapshot.sequence > firstSequence, 'second live update', 3000);
     waitsFor(() => clock.livePosition?.pass > 1, 'real timed set enters another pass', 5000);
     runs(() => {
@@ -190,7 +191,12 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
       expect(clock.startedAt).toBe(origin);
       expect(clock.livePosition.seconds).toBeGreaterThan(298);
       expect(performance.now() - origin).toBeLessThan(60000);
-      setLength('200');
+      repl.ghci.writeLine('setLength "200"');
+    });
+    waitsFor(() => clock.span === 200, 'cycle length from Tidal', 5000);
+    runs(() => {
+      expect(atom.config.get('pulsar-tidal-clock.setLength')).toBe('200');
+      expect(clock.behaviorInput.value).toBe('overtime');
       expect(clock.rail.getAttribute('role')).toBe('slider');
       expect(clock.suffixes.cycle.textContent).toBe('/ 200');
       expect(clock.livePosition.progress).toBeGreaterThan(0.79);

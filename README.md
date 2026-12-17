@@ -1,6 +1,10 @@
 # Pulsar Tidal Clock
 
-An editable performance clock for the active [TidalCycles](https://tidalcycles.org/) GHCi stream in [Pulsar](https://pulsar-edit.dev/). Open the dashboard above the editor from the Tidal status-bar item.
+Track tempo, cycle, beat and set position above the editor in [Pulsar](https://pulsar-edit.dev/). The dashboard reads your active [TidalCycles](https://tidalcycles.org/) GHCi stream and lets you change tempo or jump to another part of your set.
+
+![Pulsar Tidal Clock showing movement 4 of 6, section 4 of 10 and a color-coded progress bar](docs/dashboard.png)
+
+*Dashboard preview with a simulated stream at 128 BPM. The white line marks the current position. Dimmer colors show what’s ahead.*
 
 ## Install from GitHub
 
@@ -19,11 +23,23 @@ Reload Pulsar. No edits to `BootTidal.hs` are needed. The clock expects a stream
 3. Click the Tidal status-bar item or choose **Toggle Dashboard** to show the panel.
 4. Starting twice leaves one clock running. Choose **Stop Clock** to stop the bridge belonging to that Start Clock invocation and remove its dashboard. The Tidal stream keeps running.
 
-No BootTidal change is needed. After replacing the old clock package, remove any old `:script …/clock.tidal` startup line before your next ordinary Tidal boot. This version starts only from the menu. If Tidal is restarted or exits, the old clock closes automatically. Choose Start Clock again in the new session.
+After replacing the old clock package, remove any old `:script …/clock.tidal` startup line before your next ordinary Tidal boot. This version starts only from the menu. If Tidal is restarted or exits, the old clock closes automatically. Choose Start Clock again in the new session.
 
-## Edit and navigate
+## Navigate the set
 
-The **Live stream** values report sampled Tidal BPM, absolute cycle (displayed as a whole cycle), and beat within the stream's actual meter. A transient negative cycle can appear around a reset or before the stream's starting beat. The arrangement begins at zero.
+- **Movement and Section arrows** jump to the start of the previous or next movement or section. Movement arrows stay within the current pass. Section arrows stay within the current movement. Each pair disappears at 1/1, and each arrow is disabled at its end of the range.
+- **Click the progress bar** to jump to a cycle in the current pass. With the bar focused, use the arrow keys to move one cycle or Home and End to jump to the first or last cycle.
+
+| Arrangement | Colors | Dividers | Hover label |
+| --- | --- | --- | --- |
+| Multiple movements | Movements | Sections | Section within the movement |
+| One movement | Sections | Bars | Bar within the section |
+
+**With Ableton Link**, the arrows and progress bar seek without confirmation and can affect peers. When Link is enabled at startup, manual tempo edits, position edits and **Reset cycle** require confirmation. The Link label reflects the startup configuration. The clock cannot detect later changes to Link enablement.
+
+## Edit values and control playback
+
+**BPM**, **Cycle** and **Beat** come from Tidal. The clock displays whole cycles and uses the stream’s meter for beats. The cycle can briefly be negative around a reset or before the starting beat. The arrangement begins at zero.
 
 Select BPM, Cycle, Movement, Section, Bar in section or Set position to edit. Enter the value and choose **Apply**, or press Enter. Press Escape or Cancel to discard the edit. The bridge validates the request against the current stream and the display changes when Tidal reports the result. Live updates cannot overwrite an open edit. If its session, timing or arrangement context changes, review the updated context and explicitly apply again.
 
@@ -31,13 +47,8 @@ Select BPM, Cycle, Movement, Section, Bar in section or Set position to edit. En
 - **Cycle** accepts an absolute cycle from 0 to 1,000,000,000, including fractional cycles.
 - **Movement, Section, Bar in section** use one-based indices. An edit preserves the current pass and the other position indices captured when the edit opened. The editor displays those retained indices.
 - **Set position** accepts `MM:SS` within the current arrangement pass using sampled BPM and beats per cycle. The server receives the corresponding absolute cycle, including fractions. Time represents musical position at the current tempo.
-- **Arrows beside Movement and Section** seek to the start of the adjacent unit. Movement arrows stay within the current pass, and section arrows stay within the current movement. Arrows are disabled at their respective boundaries and hidden for a single item. When Link confirmation is shown, the dashboard resamples the current position. If the target changes, review and confirm the revised boundary.
 - **Reset cycle** requests cycle zero. Patterns continue on the new clock position.
 - **Hush** replaces active Tidal patterns with silence. It does not reset the clock, and already scheduled events or sounding tails may continue. To resume musical patterns, evaluate them again. The existing TidalCycles hush command is still available for urgent use during a pending dashboard request.
-
-The progress bar uses color for movements, thin dividers for sections and dimmer colors for the part ahead. With one movement, colors mark sections and dividers mark individual bars. Hover to see the bar number within the section for one movement, or the section number for multiple movements. Click to jump directly to the cycle at that point in the current pass. Arrow keys move one cycle, and Home and End select the first and last cycles. **The bar seeks without confirmation, even with Link enabled, and can affect peer timing.**
-
-When Link was enabled in the stream's configuration, tempo, other seeks and reset require explicit confirmation. They may change peer tempo or phase. The Link label reports startup configuration; manual runtime changes to Link enablement are not observable through this bridge. Link peer behavior and sound tails have to be checked in your own rehearsal setup.
 
 ## Arrangement settings
 
@@ -73,4 +84,4 @@ node --test test/*.test.js
 pulsar --test test/dashboard-spec.js
 ```
 
-The `spec` integration test boots a silent stream with no OSC targets or Link synchronization, uses a disposable IPC directory, and launches GHCi with `-ignore-dot-ghci`. It checks live tempo and seek commands, manual Start and Stop, selected-session identity, and teardown when GHCi exits. The separate dashboard renderer fixture uses a simulated bridge. Both use the Pulsar spec runner's disposable configuration. See the implementation verification report for remaining live-session, SuperDirt and Link checks.
+The `spec` integration test boots a silent stream with no OSC targets or Link synchronization, uses a disposable IPC directory, and launches GHCi with `-ignore-dot-ghci`. It checks live tempo and seek commands, manual Start and Stop, selected-session identity, and teardown when GHCi exits. The separate dashboard renderer fixture uses a simulated bridge. Both use the Pulsar spec runner's disposable configuration. Check live playback, SuperDirt sound tails and Link peer timing separately in your rehearsal setup.

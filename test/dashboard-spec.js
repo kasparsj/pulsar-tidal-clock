@@ -224,18 +224,18 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     atom.config.set('pulsar-tidal-clock.sectionsPerMovement', 10);
   });
 
-  it('does not cross into another movement if playback reaches the last section during confirmation', () => {
+  it('does not cross into another movement if playback reaches the last section before the click', () => {
     update({ link: true, cycle: 143 });
-    clock.navigation.section.next.click();
     snapshot = { ...snapshot, cycle: 144 };
-    clock.confirmButton.click();
+    clock.navigation.section.next.click();
     expect(writes.length).toBe(0);
     expect(clock.navigation.section.next.disabled).toBe(true);
   });
 
   it('requires confirmation for Link seek and reset, separates hush and handles session loss', () => {
     update({ link: true });
-    clock.navigation.section.next.click();
+    clock.editButtons.cycle.click();
+    input('176');
     expect(clock.confirmBox.hidden).toBe(false);
     expect(writes.length).toBe(0);
     clock.confirmButton.click();
@@ -257,26 +257,26 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     expect(clock.hushButton.disabled).toBe(false);
   });
 
-  it('reconfirms relative navigation when the clock crosses a boundary or settings change', () => {
-    update({ link: true });
+  it('sends all four arrow seeks immediately with Link enabled using the latest cycle', () => {
+    update({ link: true, cycle: 180 });
+    for (const [unit, direction, target] of [
+      ['section', 'previous', 176], ['section', 'next', 208],
+      ['movement', 'previous', 0], ['movement', 'next', 320]
+    ]) {
+      snapshot = { ...snapshot, cycle: 200 };
+      const count = writes.length;
+      const arrow = clock.navigation[unit][direction];
+      arrow.click();
+      expect(clock.confirmBox.hidden).toBe(true);
+      expect(writes[count].action).toBe('seek');
+      expect(writes[count].value).toBe(target);
+      arrow.click();
+      expect(writes.length).toBe(count + 1);
+      ack(writes[count].id, 'applied', 'Seek observed');
+    }
+    snapshot = { ...snapshot, session: 'fixture-b' };
     clock.navigation.section.next.click();
-    expect(clock.confirmText.textContent).toContain('cycle 176');
-    // The next section is now 192. Confirm must sample and propose it instead.
-    snapshot = { ...snapshot, cycle: 180 };
-    clock.confirmButton.click();
-    expect(writes.length).toBe(0);
-    expect(clock.confirmBox.hidden).toBe(false);
-    expect(clock.confirmText.textContent).toContain('cycle 192');
-    expect(clock.message.textContent).toContain('target changed');
-    // A settings change before the second confirmation changes the target again.
-    atom.config.set('pulsar-tidal-clock.cyclesPerSection', 8);
-    clock.confirmButton.click();
-    expect(writes.length).toBe(0);
-    expect(clock.confirmText.textContent).toContain('cycle 184');
-    clock.confirmButton.click();
-    expect(writes.length).toBe(1);
-    expect(writes[0].action).toBe('seek');
-    expect(writes[0].value).toBe(184);
+    expect(writes.length).toBe(4);
   });
 
   it('resamples elapsed-time edit context before Link confirmation', () => {

@@ -1,0 +1,5 @@
+.omx/
+.omx-state-locks/
+.omx-state-locks.identity.json
+.DS_Store
+node_modules/

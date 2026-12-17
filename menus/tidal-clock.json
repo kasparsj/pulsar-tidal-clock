@@ -1,0 +1,13 @@
+{
+  "menu": [{
+    "label": "Packages",
+    "submenu": [{
+      "label": "Tidal Clock",
+      "submenu": [
+        {"label": "Start Clock", "command": "pulsar-tidal-clock:start-clock"},
+        {"label": "Stop Clock", "command": "pulsar-tidal-clock:stop-clock"},
+        {"label": "Toggle Dashboard", "command": "pulsar-tidal-clock:toggle-dashboard"}
+      ]
+    }]
+  }]
+}

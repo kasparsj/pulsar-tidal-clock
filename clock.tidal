@@ -1,0 +1,12 @@
+-- Start Clock supplies tidalPulsarPath in the current GHCi session.
+import qualified Control.Concurrent as PulsarThread
+
+:{
+tidalPulsarClock <- PulsarThread.forkIO $ do
+  let tick = do
+        cycleNow <- streamGetnow tidal
+        writeFile tidalPulsarPath (show (realToFrac cycleNow :: Double) ++ "\n")
+        PulsarThread.threadDelay 250000
+        tick
+  tick
+:}

@@ -127,6 +127,22 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     expect(document.activeElement).toBe(clock.editButtons.cycle);
   });
 
+  it('colors sections and divides bars only for a single movement', () => {
+    const original = clock.rail.style.backgroundSize;
+    atom.config.set('pulsar-tidal-clock.movements', 1);
+    clock.update();
+    // Ten sections of 16 bars, with six colors per repeating gradient.
+    expect(clock.rail.style.backgroundSize).toBe('0.625% 8px, 60% 8px');
+    spyOn(clock.rail, 'getBoundingClientRect').andReturn({ left: 100, width: 800 });
+    clock.rail.dispatchEvent(new MouseEvent('mousemove', { clientX: 500 }));
+    expect(clock.sectionPreview.textContent).toBe('Section 6');
+    clock.rail.dispatchEvent(new MouseEvent('click', { clientX: 500 }));
+    expect(writes[0].value).toBe(240);
+    atom.config.set('pulsar-tidal-clock.movements', 6);
+    clock.update();
+    expect(clock.rail.style.backgroundSize).toBe(original);
+  });
+
   it('previews the section within each movement without seeking', () => {
     spyOn(clock.rail, 'getBoundingClientRect').andReturn({ left: 100, width: 600 });
     const hover = clientX => clock.rail.dispatchEvent(new MouseEvent('mousemove', { clientX }));

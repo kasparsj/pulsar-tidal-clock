@@ -1,6 +1,12 @@
 {
   "name": "pulsar-tidal-clock",
-  "version": "0.1.0",
+  "version": "0.2.0-rc.1",
+  "files": [
+    "README.md", "CHANGELOG.md", "clock.tidal",
+    "lib/bridge.js", "lib/main.js", "lib/position.js", "lib/transport.js",
+    "menus/tidal-clock.json", "styles/tidal-clock.less",
+    "docs/dashboard.png", "docs/variable-sections.png", "docs/Silent.hs"
+  ],
   "description": "Live TidalCycles performance clock with editable position, tempo and set length",
   "main": "./lib/main",
   "providedServices": {

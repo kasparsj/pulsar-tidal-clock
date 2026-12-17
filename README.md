@@ -6,15 +6,41 @@ Track tempo, cycle, beat, section and performance time above the editor in [Puls
 
 *Captured in Pulsar with a simulated clock at 128 BPM and eight cycles per section.*
 
-## Install from GitHub
+## Local 0.2.0-rc.1 · quick start
 
-First, make sure you can boot TidalCycles in Pulsar with the [tidalcycles package](https://packages.pulsar-edit.dev/packages/tidalcycles) and GHCi. In a terminal with Git and Pulsar's package manager on your path, run:
+Tested on macOS arm64 with Pulsar 1.133.1, tidalcycles 4.3.0 (default GHCi interpreter), GHCi 9.6.7 and Tidal 1.10.1. The editor integration uses internal APIs. [Changes](CHANGELOG.md)
 
-```sh
-ppm install kasparsj/pulsar-tidal-clock
+For Clock alone, start in the candidate directory with a fresh disposable home. Verify the archive against the supplied SHA256SUMS. In Bash:
+
+```bash
+set -eu
+grep '  pulsar-tidal-clock-0\.2\.0-rc\.1\.tgz$' SHA256SUMS | shasum -a 256 -c -
+profile=$(mktemp -d "${TMPDIR%/}/clock.XXXXXXXX")
+packages="$profile/.pulsar/packages"
+clock="$packages/pulsar-tidal-clock"
+mkdir -p "$clock"
+cp -R "$HOME/.pulsar/packages/tidalcycles" "$packages/"
+tar -xzf pulsar-tidal-clock-0.2.0-rc.1.tgz --strip-components 1 -C "$clock"
+mkdir "$profile/bin"
+printf '#!/bin/bash\nexec %q -ignore-dot-ghci "$@"\n' "$(command -v ghci)" > "$profile/bin/ghci"
+chmod 700 "$profile/bin/ghci"
+ln -s "$(command -v ghc-pkg)" "$profile/bin/ghc-pkg"
+echo "$profile/bin/ghci"
+echo "$clock/docs/Silent.hs"
+export GHC_ENVIRONMENT="${GHC_ENVIRONMENT:-$HOME/.ghc/aarch64-darwin-9.6.7/environments/default}"
+isolated() {
+  HOME="$profile" TMPDIR="$profile/" ATOM_HOME="$profile/.pulsar" PULSAR_HOME="$profile/.pulsar" \
+    TIDAL_PULSAR_CLOCK_DIR="$profile/ipc" /Applications/Pulsar.app/Contents/MacOS/Pulsar \
+    --user-data-dir="$profile/data" --new-window
+}
+isolated
 ```
 
-Reload Pulsar. No edits to `BootTidal.hs` are needed. The clock expects a stream named `tidal` in the same window. The standalone `tidal-listener` interpreter is unsupported.
+Before booting, confirm the disposable config, disable SuperDirt autostart, OSC evaluation and event highlighting, and record both old tidalcycles paths. Set GHCi Path and Boot Tidal Path to the two absolute paths printed above, respectively. Restart with `isolated` in the same shell. Boot once from a `.tidal` file. The bundled standalone script creates only a silent `tidal` stream, without Link or targets. The standalone tidal-listener interpreter is unsupported.
+
+**With `tidal-timeline` 0.2.0-rc.1 instead:** follow its isolated installation guide for both archives. Select its generated Silent pair instead of this standalone script. Start Clock manually. Timeline observes only; Clock owns transport commands. Combined testing was silent only. Earlier listening covered standalone Timeline only. Phase 6 timing remained inconclusive (accepted with limitations); Phase 7 saw late nondefault packets. No live clearance.
+
+**Upgrade or remove:** Stop Clock, quit the test interpreter, restore both standalone paths (for Timeline use its Restore Boot and Remove Setup), then quit the isolated editor. Move the package outside `packages`. For upgrade, extract into a fresh directory and repeat setup. Keep the previous copy for rollback. Discard only the dedicated profile after verifying restoration.
 
 ## Start and stop
 
@@ -100,7 +126,7 @@ Pulsar logs command progress, results (including Hush), warnings and recovery de
 
 If an active bridge stops updating, check the Tidal console, choose Stop Clock, and then Start Clock. If a duplicate clock is reported, use the Stop Clock menu in the window that started each unwanted clock, or close the corresponding Tidal session when appropriate. Start Clock once in the intended GHCi after the duplicate is resolved. A failed Tidal OSC-listener bind also prevents the bridge from accepting writes. Resolve the reported port conflict, reboot TidalCycles in the intended window, then choose Start Clock again. Don't delete files for a live session. Stale registrations whose process is gone are pruned on a subsequent Start Clock. If the private directory's ownership or permissions are wrong, correct them only after identifying the exact directory and confirming no live owner.
 
-If Stop Clock reports a cleanup failure, check the Tidal console and identify the specific registration directory `p-PID-token` inside `~/.tidal-pulsar-clock-ipc`. The PID identifies the GHCi process, and the token is the 32-character hexadecimal launch identifier. Only after identifying that same GHCi session and safely repairing the unexpected data causing the cleanup failure, retry Stop from that session's console:
+If Stop Clock reports a cleanup failure, check the Tidal console and identify the specific registration directory `p-PID-token` inside the active IPC directory (`$profile/ipc` in the quick start). The PID identifies the GHCi process, and the token is the 32-character hexadecimal launch identifier. Only after identifying that same GHCi session and safely repairing the unexpected data causing the cleanup failure, retry Stop from that session's console:
 
 ```haskell
 tidalPulsarStop "token"
@@ -118,58 +144,3 @@ Pulsar provides `pulsar-tidal-clock` version `1.0.0`, scoped to one package acti
 - `session` is Clock’s PID plus random Start registration, `sequence` a nonnegative heartbeat index, `sampledAt` Unix milliseconds, `cycle` absolute fractional cycles, `bpm` beats/minute and `beatsPerCycle` the stream meter. `span` is the resolved fixed length in cycles or `null`. `link` reflects startup configuration. `ack` contains `id`, `status` (`none`, `accepted`, `applied`, `rejected`, `uncertain`) and `message`. These are observations, not playback guarantees. At 4 Hz, service validity ends at three seconds by sample age or monotonic deadline; future timestamps are unavailable. Notifications follow Clock’s update loop.
 - `publisher` is nullable. State format 4 appends a same-PID Timeline session or `-` to format 3. Formats 1–3 give no proof. Only a generated boot advertising `TIDAL_STREAM_WITNESS=1` supplies the optional `tidalStreamWitnessV1` function: it checks the actual Start stream’s identity against the boot stream and reports the active publisher generation. Consumers must match their independently verified publisher and window child. Never match by PID alone. Keep tokens private. Same-user code is trusted.
 - `request(basis, action, value?)` takes the **exact current snapshot object**. Use `bpm` (20–999), `seek` (absolute 0–10⁹), `reset` or `hush` (last two without a value). It uses Clock’s command path, rejects invalid/stale/busy requests, and allows at most one submission attempt per heartbeat. It returns a request ID for correlation with subsequent `ack` values, or `confirmation` for manual confirmation on the Clock panel when Link requires it. Confirmation can be cancelled; check the dashboard and console for the result. No promise of completion, automatic retry or replay. A changed publisher invalidates the linked basis through confirmation and final bridge read. Linked wire requests additionally carry the expected publisher for a last check before dispatch. An already dispatched action can still take effect after loss. Timeline only observes; it never calls `request`.
-
-## Development
-
-The clock uses the TidalCycles package's internal GHCi interface. The integration tests use macOS Pulsar 1.131.1 and tidalcycles 4.3.0 with Tidal 1.10.1.
-
-With `tidalcycles` installed and Tidal available to GHCi, run these checks from the package directory.
-
-```sh
-node --test test/*.test.js
-pulsar --test spec
-pulsar --test test/dashboard-spec.js
-```
-
-The `spec` integration test boots a silent stream with no OSC targets or Link synchronization, uses a disposable IPC directory, and launches GHCi with `-ignore-dot-ghci`. It checks the default Passes behavior on a one-second span, switches to Overtime and checks both length formats, configurable section sizes, live tempo, Position and section seeks, Reset cycle and Hush acknowledgements, manual Start and Stop, and teardown when GHCi exits. The separate dashboard renderer fixture uses a simulated bridge to exercise timing, settings, controls, recovery and responsive layout. Both use the Pulsar spec runner's disposable configuration. Check live playback, SuperDirt sound tails and Link peer timing separately in your rehearsal setup.
-
-### Measure renderer timing
-
-Keep Pulsar in the foreground on a 60 Hz or faster display. This opt-in test attaches five seconds late to a silent Tidal pattern, then records two minutes in each mode. The analyzer checks alignment, stalls, jumps and drift against source timestamps. It writes `metrics.json` next to each trace and exits nonzero on a failed check.
-
-```sh
-out="$(mktemp -d)"
-for target in 05:00 200; do
-  run="$out/${target/:/-}"
-  CLOCK_TIMING_OUT="$run" CLOCK_TIMING_TARGET="$target" CLOCK_TIMING_MS=120000 \
-    pulsar --test test/timing-spec.js && node test/analyze-timing.js "$run/trace.json" || break
-done
-CLOCK_TIMING_OUT="$out/transitions" CLOCK_TIMING_SOURCE=simulated CLOCK_TIMING_TRANSITIONS=1 \
-  pulsar --test test/timing-spec.js
-```
-
-The simulated run checks transitions such as seeks, Reset, meter changes and reconnects directly in Pulsar. To refresh the dashboard image, run `TIDAL_CLOCK_UI_EVIDENCE="$out/ui" pulsar --test test/dashboard-spec.js` and inspect `dashboard-1200.png`.
-
-### Rehearse a local checkout on macOS
-
-From the checkout directory, launch a separate Pulsar profile with the installed TidalCycles package and this checkout linked into it. The temporary profile and private IPC directory keep the installed clock and its settings separate.
-
-```sh
-(
-  profile="$(mktemp -d)" &&
-    mkdir "$profile/packages" &&
-    ln -s "$PWD" "$profile/packages/pulsar-tidal-clock" &&
-    ln -s "$HOME/.pulsar/packages/tidalcycles" "$profile/packages/tidalcycles" &&
-    ATOM_HOME="$profile" TIDAL_PULSAR_CLOCK_DIR="$profile/ipc" \
-      /Applications/Pulsar.app/Contents/MacOS/Pulsar --user-data-dir="$profile/data" --new-window
-)
-```
-
-This recipe assumes Pulsar is installed in Applications and TidalCycles in the default package directory. If needed, set the GHCi and boot file paths in the temporary profile. Use the silent test boot file `spec/BootTidal.hs` for a first rehearsal.
-
-1. Boot the silent rehearsal stream and wait five seconds before starting the clock. Position should reflect the running stream while Elapsed starts at zero. Check that the white line and bright edge move together.
-2. With four beats per cycle, set 120 BPM, choose `05:00`, then use **Reset cycle**. Around two minutes in, enter `01:00` in Position (time). Check for cycle 30, about four minutes remaining, two minutes elapsed and 20% fill. Allow for the stream advancing during acknowledgement.
-3. Try a Position (cycle) edit, timeline click and both section arrows. Change BPM and check that the time estimates change but the colored grid stays fixed. Hide and reopen the dashboard. Seek to `00:00` and verify Elapsed keeps running.
-4. Enter `17` cycles with eight cycles per section. Seek to cycle 16 and check the short final section and disabled Next in section 3. At cycle 17, check that pass 2 starts in section 1. Switch **At set end** to **Overtime** and check that the bar fills. Seek back inside the set. Check Hush separately and verify only an acknowledged Reset restarts Elapsed. Stop the clock, then quit the rehearsal stream and Pulsar window.
-
-For audible rehearsal, use your performance boot configuration in an isolated audio environment. Listen through the target and into overtime. Note audible skips and visual stalls separately, with their times. Silent tests cannot establish audio continuity, device latency or peer sync. Test Link only with the other players’ agreement.

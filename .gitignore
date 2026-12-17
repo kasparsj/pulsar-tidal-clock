@@ -3,3 +3,10 @@
 .omx-state-locks.identity.json
 .DS_Store
 node_modules/
+.omc/
+*.o
+*.hi
+*.log
+*.tgz
+.env*
+/r1-evidence/

@@ -45,7 +45,7 @@
 
 .tidal-clock-metrics {
   display: grid;
-  grid-template-columns: minmax(300px, 2fr) minmax(470px, 3fr) auto;
+  grid-template-columns: minmax(300px, 5fr) minmax(280px, 4fr) auto;
   align-items: center;
   gap: 6px 16px;
 }
@@ -56,13 +56,19 @@
   gap: 3px 5px;
   justify-self: end;
 }
-@container (max-width: 1020px) {
-  .tidal-clock-metrics { grid-template-columns: 1fr auto; }
-  .tidal-clock-set-group { grid-row: 2; grid-column: 1 / -1; }
+@container (max-width: 820px) {
+  .tidal-clock-metrics { grid-template-columns: repeat(3, 1fr) auto; gap: 6px 10px; }
+  .tidal-clock-values { display: contents; }
+  .tidal-clock-transport { grid-area: 1 / 4; }
+  .tidal-clock-settings-button { grid-area: 2 / 4; justify-self: end; }
+  .tidal-clock-stepper { justify-self: start; align-self: stretch; }
 }
-@container (max-width: 500px) {
-  .tidal-clock-metrics { grid-template-columns: 1fr; }
-  .tidal-clock-transport { justify-self: start; }
+@container (max-width: 530px) {
+  .tidal-clock-transport { grid-area: 3 / 1 / auto / -1; }
+  .tidal-clock-metrics { gap: 6px 4px; }
+}
+@container (max-width: 350px) {
+  .tidal-clock-metrics { display: flex; flex-wrap: wrap; }
 }
 .tidal-clock-metric {
   display: flex;
@@ -212,8 +218,8 @@
 }
 .tidal-clock-input:disabled { opacity: 0.6; }
 .tidal-clock-context { font-size: 12px; color: @text-color; }
-.tidal-clock-remaining { display: flex; flex: 1 1 auto; align-items: center; gap: 5px; }
 .tidal-clock-settings-button {
+  align-self: center;
   display: grid;
   place-items: center;
   width: 24px;

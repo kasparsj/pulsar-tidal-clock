@@ -118,7 +118,7 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
       expect(clock.lengthInput.value).toBe('05:00');
       expect(clock.sectionInput.value).toBe('8');
       expectSection(8);
-      expect(clock.values.elapsed.textContent).toBe('00:00');
+      expect(clock.toggle.title).toBe('Elapsed: 00:00');
       origin = clock.startedAt;
       setLength('00:01');
     });
@@ -255,7 +255,7 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
     runs(() => {
       expect(path.join(fixture, 'ipc', clock.snapshot.session)).not.toBe(registration);
       expect(clock.startedAt).toBeGreaterThan(origin);
-      expect(clock.values.elapsed.textContent).toBe('00:00');
+      expect(clock.toggle.title).toBe('Elapsed: 00:00');
       expect(clock.lengthInput.value).toBe('05:00');
       expect(clock.sectionInput.value).toBe('16');
       expectSection(16);

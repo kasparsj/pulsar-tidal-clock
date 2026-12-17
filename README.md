@@ -2,7 +2,7 @@
 
 Track tempo, cycle, beat, section and performance time above the editor in [Pulsar](https://pulsar-edit.dev/). The dashboard reads your active [TidalCycles](https://tidalcycles.org/) GHCi stream and lets you change tempo or jump to another part of your set.
 
-![Pulsar clock at bar 7 of 8 in section 9 of 20, cycle 70 of 160. The white playhead marks the end of the bright fill. Position is 02:12 of 05:00, Elapsed is 02:45 and Remaining is 02:48.](docs/dashboard.png)
+![Pulsar clock at bar 7 of 8 in section 9 of 20, cycle 70 of 160. The white playhead marks the end of the bright fill. Position is 02:12 of 05:00.](docs/dashboard.png)
 
 *Captured in Pulsar with a simulated clock at 128 BPM and eight cycles per section.*
 
@@ -27,7 +27,7 @@ After replacing the old clock package, remove any old `:script …/clock.tidal` 
 
 ## Set length and progress
 
-Click the gear beside **Remaining** and enter a set length and **Cycles per section**. Choose **Apply settings** to save them in Pulsar. The defaults are `05:00` (five minutes) and eight cycles per section. Section size accepts whole numbers from 1 to 1,000,000.
+Click the gear beside **Position (cycle)** and enter a set length and **Cycles per section**. Choose **Apply settings** to save them in Pulsar. The defaults are `05:00` (five minutes) and eight cycles per section. Section size accepts whole numbers from 1 to 1,000,000.
 
 Both set lengths define an **end cycle measured from zero**:
 
@@ -36,11 +36,11 @@ Both set lengths define an **end cycle measured from zero**:
 
 The gear opens **Set length**. Hover over **Position (time)** to see the saved setting. Changing BPM or meter moves neither the endpoint nor the section marks. A new session or an acknowledged **Reset cycle** converts a saved duration again at the new rate. Saving the same length or changing only section size keeps the existing target.
 
-**Position (time)** shows current / total musical time at the current BPM and meter. **Position (cycle)** shows the absolute cycle / fixed end cycle. **Remaining** estimates the time from the current cycle to the target at that same rate. Both follow seeks and tempo changes. Beyond the target, **Overtime** counts up and the bar stays full. Seek back inside the set to restore Remaining. Crossing the end does not stop playback.
+**Position (time)** shows current / total musical time at the current BPM and meter. **Position (cycle)** shows the absolute cycle / fixed end cycle. The status bar estimates time left at the current rate. Beyond the target, **Overtime** counts up and the bar stays full. Seek back inside the set to restore the countdown. Crossing the end does not stop playback.
 
-**Elapsed** is a separate stopwatch. It starts at the first online sample and includes hidden time and same-session connection gaps. Seeks (even to zero), Hush, settings and tempo edits leave it running. A matching successful Reset acknowledgement restarts it. Stopping and starting the clock or attaching to a new session starts a new stopwatch.
+Hover over the status-bar clock to see the separate **Elapsed** stopwatch. It starts at the first online sample and includes hidden time and same-session connection gaps. Seeks (even to zero), Hush, settings and tempo edits leave it running. A matching successful Reset acknowledgement restarts it. Stopping and starting the clock or attaching to a new session starts a new stopwatch.
 
-For example, set `05:00` at 120 BPM and four beats per cycle. After two minutes, seek from cycle 60 to 30. Position returns to `01:00`, Remaining becomes `04:00`, Elapsed stays at `02:00`, and both bar indicators move to 20% of the 150-cycle set.
+For example, set `05:00` at 120 BPM and four beats per cycle. After two minutes, seek from cycle 60 to 30. Position returns to `01:00`, the status bar shows `04:00` left, the stopwatch stays at `02:00`, and both bar indicators move to 20% of the 150-cycle set.
 
 **Hover anywhere on the bar** to preview a section and cycle. Click to seek to that whole cycle. The rightmost pixel and End select the exact endpoint, including a fractional cycle. With the bar focused, use the arrow keys to step between cycle marks or Home to seek to zero.
 
@@ -48,7 +48,7 @@ The **white playhead and the edge of the bright fill** show the same musical pos
 
 Six repeating colors mark sections and thin lines divide cycles. The final section may be shorter. Dense bars omit dividers or use a neutral color. If the range changes while you click, check the preview and click again.
 
-Settings never seek the stream. An invalid length disables set progress, Position editing and section navigation. Elapsed and the live transport controls remain available. If a duration saved offline exceeds the cycle limit on reconnect, change the length; tempo edits alone will not activate it. An invalid section size disables the chevrons and colored bands but leaves timing and bar seeking available. If saved settings change while you edit, review your draft and apply again.
+Settings never seek the stream. An invalid length disables set progress, Position editing and section navigation. The live transport controls remain available. If a duration saved offline exceeds the cycle limit on reconnect, change the length; tempo edits alone will not activate it. An invalid section size disables the chevrons and colored bands but leaves timing and bar seeking available. If saved settings change while you edit, review your draft and apply again.
 
 ## Edit values and control playback
 

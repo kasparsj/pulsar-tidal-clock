@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { position, mmss, parseSetLength, parseCyclesPerSection, sectionAtCycle, sectionGrid, beatInCycle, numberInput, MAX_CYCLE, MIN_BPM, MAX_BPM } = require('../lib/position');
+const { position, mmss, parseSetLength, parseCyclesPerSection, sectionAtCycle, railSpan, beatInCycle, numberInput, MAX_CYCLE, MIN_BPM, MAX_BPM } = require('../lib/position');
 
 const config = (length, bpm = 128, beatsPerCycle = 4) => ({
   ...parseSetLength(length), bpm, beatsPerCycle
@@ -104,23 +104,15 @@ test('absolute sections start at one, change on cycle boundaries and never wrap'
   assert.throws(() => sectionAtCycle(NaN, 8));
 });
 
-test('one section grid projects timing at the playhead or uses fixed absolute cycles', () => {
+test('timed rail extends for late attachment and stays stable on backward seeks', () => {
   const timed = config('05:00', 120, 4);
-  const mid = position(80, timed, 150);
-  assert.deepEqual(sectionGrid(80, timed, mid.progress, 8),
-    { startCycle: 5, endCycle: 155, cycleSpan: 150, cyclesPerSection: 8 });
-  assert.deepEqual(sectionGrid(80, config('05:00', 240, 4), mid.progress, 8),
-    { startCycle: -70, endCycle: 230, cycleSpan: 300, cyclesPerSection: 8 });
-  assert.deepEqual(sectionGrid(20, timed, mid.progress, 8),
-    { startCycle: -55, endCycle: 95, cycleSpan: 150, cyclesPerSection: 8 });
-  assert.deepEqual(sectionGrid(-0.5, timed, 0, 8),
-    { startCycle: -0.5, endCycle: 149.5, cycleSpan: 150, cyclesPerSection: 8 });
-  const overtime = position(180, timed, 360);
-  assert.deepEqual(sectionGrid(180, timed, overtime.progress, 8),
-    { startCycle: 30, endCycle: 180, cycleSpan: 150, cyclesPerSection: 8 });
-  for (const bpm of [60, 120, 240]) {
-    assert.deepEqual(sectionGrid(6, config('10', bpm), 0.6, 8),
-      { startCycle: 0, endCycle: 10, cycleSpan: 10, cyclesPerSection: 8 });
-  }
-  assert.equal(sectionGrid(1, config('1000000000'), 0, 1).cycleSpan, 1000000000);
+  assert.equal(railSpan(80, timed), 150);
+  assert.equal(railSpan(80, config('05:00', 240, 4)), 300);
+  assert.equal(railSpan(-0.5, timed), 150);
+  const extended = railSpan(180, timed);
+  assert.ok(extended >= 180);
+  assert.equal(railSpan(20, timed, extended), extended);
+  assert.equal(railSpan(MAX_CYCLE, timed), MAX_CYCLE);
+  assert.equal(railSpan(180, config('10')), 10);
+  assert.equal(railSpan(1, config('1000000000')), MAX_CYCLE);
 });

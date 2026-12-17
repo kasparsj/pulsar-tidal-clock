@@ -38,7 +38,7 @@
 .tidal-clock-metrics { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 6px 0; align-items: flex-start; }
 .tidal-clock-group { min-width: 0; }
 .tidal-clock-live-group { flex: 0 1 auto; }
-.tidal-clock-set-group { flex: 1 1 430px; }
+.tidal-clock-set-group { position: relative; flex: 1 1 430px; }
 .tidal-clock-values { display: flex; flex-wrap: wrap; align-items: stretch; gap: 4px 8px; }
 .tidal-clock-metric {
   display: flex;
@@ -107,11 +107,23 @@
   width: 100vw;
   background: fade(@tool-panel-background-color, 62%);
 }
-.tidal-clock-rail.has-sections .tidal-clock-progress::before {
-  content: '';
+.tidal-clock-hover {
+  position: absolute;
+  bottom: 21px;
+  max-width: 100%;
+  padding: 3px 7px;
+  border-radius: 3px;
+  background: #171a20;
+  color: #fff;
+  font-size: 12px;
+  pointer-events: none;
+  z-index: 2;
+}
+.tidal-clock-playhead {
   position: absolute;
   z-index: 1;
-  left: calc(100% - 1px);
+  transform: translateX(-1px);
+  box-shadow: 0 0 2px #191919;
   top: 0;
   height: 100%;
   width: 2px;

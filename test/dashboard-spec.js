@@ -28,6 +28,8 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     clock.sectionInput.value = value;
     clock.sectionInput.dispatchEvent(new Event('input'));
   };
+  const pointer = (type, clientX) => clock.rail.dispatchEvent(new MouseEvent(type, { clientX }));
+  const playhead = () => parseFloat(clock.playhead.style.left);
   const railKey = key => clock.rail.dispatchEvent(new KeyboardEvent('keydown', { key }));
   const sectionArrow = direction => clock.panel.getItem().querySelector('[aria-label="' + direction + ' section"]');
   const caption = key => clock.values[key].closest('.tidal-clock-metric').querySelector('.tidal-clock-caption').textContent;
@@ -97,8 +99,8 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     expect(clock.values.elapsed.textContent).toBe('00:00');
     expect(clock.values.remaining.textContent).toBe('05:00');
     expect(clock.values.target.textContent).toBe('05:00');
-    expect(clock.rail.getAttribute('role')).toBe('progressbar');
-    expect(clock.rail.tabIndex).toBe(-1);
+    expect(clock.rail.getAttribute('role')).toBe('slider');
+    expect(clock.rail.tabIndex).toBe(0);
     expect(Object.keys(clock.editButtons).sort()).toEqual(['bpm', 'cycle']);
     expect(sectionArrow('Previous').disabled).toBe(false);
     expect(sectionArrow('Next').disabled).toBe(false);
@@ -171,8 +173,11 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     previous.click();
     next.click();
     expect(writes.length).toBe(1);
+    const before = playhead();
     update({ cycle: 80.25 });
     ack(writes[0].id, 'applied', 'Seek observed');
+    const after = playhead();
+    expect(after).toBeGreaterThan(before);
     expect(clock.values.section.textContent).toBe('11');
     expect(clock.startedAt).toBe(origin);
     previous.click();
@@ -180,11 +185,12 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     expect(writes[1].value).toBe(72);
     expect(clock.confirmBox.hidden).toBe(true);
     update({ cycle: 72.25 });
+    expect(playhead()).toBeLessThan(after);
     ack(writes[1].id, 'applied', 'Seek observed');
     expect(clock.values.section.textContent).toBe('10');
     expect(clock.startedAt).toBe(origin);
     expect(clock.values.elapsed.textContent).toBe('01:14');
-    expect(clock.rail.getAttribute('role')).toBe('progressbar');
+    expect(clock.rail.getAttribute('role')).toBe('slider');
   });
 
   it('bounds arrows at section one, a cycle set endpoint, overtime and transport limits', () => {
@@ -355,47 +361,40 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     expect(writes).toEqual([]);
   });
 
-  it('projects cycle sections onto the real timed playhead without changing elapsed on tempo or seek', () => {
+  it('previews and seeks the same timed cycle while elapsed stays independent', () => {
     setLength('00:20');
     clock.startedAt = performance.now() - 10500;
     const origin = clock.startedAt;
-    const assertProjection = (cycle, span) => {
-      const grid = clock.liveGrid;
-      expect(grid.cycleSpan).toBe(span);
-      expect(grid.cyclesPerSection).toBe(8);
-      expect(Math.abs(grid.startCycle + span * clock.livePosition.progress - cycle)).toBeLessThan(1e-8);
-      expect(Math.abs(grid.endCycle - grid.startCycle - span)).toBeLessThan(1e-8);
-      expect(clock.startedAt).toBe(origin);
-      expect(clock.rail.getAttribute('role')).toBe('progressbar');
-    };
-    update({ cycle: 2.5, bpm: 120, beatsPerCycle: 4 });
-    assertProjection(2.5, 10);
-    expect(clock.liveGrid.startCycle).toBeLessThan(0);
-    expect(clock.livePosition.progress).toBeGreaterThan(0.5);
-    expect(Math.abs(parseFloat(clock.progress.style.width) / 100 - clock.livePosition.progress)).toBeLessThan(0.00002);
-    expect(clock.values.elapsed.textContent).toBe('00:10');
-    update({ bpm: 240 });
-    assertProjection(2.5, 20);
-    update({ cycle: 80.5 });
-    assertProjection(80.5, 20);
-    expect(clock.values.elapsed.textContent).toBe('00:10');
-    expect(clock.values.section.textContent).toBe('11');
-    update({ beatsPerCycle: 8 });
-    assertProjection(80.5, 10);
-    clock.startedAt -= 20000;
-    clock.update();
-    expect(clock.livePosition.progress).toBe(1);
-    expect(clock.liveGrid.startCycle).toBe(70.5);
-    expect(clock.liveGrid.endCycle).toBe(80.5);
+    update({ cycle: 2.5, bpm: 120, beatsPerCycle: 4, link: true });
+    spyOn(clock.rail, 'getBoundingClientRect').andReturn({ left: 100, width: 800 });
+    expect(playhead()).toBe(25);
+    expect(parseFloat(clock.progress.style.width)).toBeGreaterThan(50);
+    pointer('mousemove', 740);
+    expect(clock.hoverLabel.textContent).toBe('Section 2 · Cycle 8');
+    expect(clock.hoverLabel.hidden).toBe(false);
+    snapshot = { ...snapshot, bpm: 240 };
+    pointer('click', 740);
     expect(writes).toEqual([]);
+    expect(clock.hoverLabel.textContent).toBe('Section 3 · Cycle 16');
+    expect(playhead()).toBe(12.5);
+    pointer('click', 740);
+    expect(writes[0].value).toBe(16);
+    expect(playhead()).toBe(12.5);
+    update({ cycle: 16 });
+    ack(writes[0].id, 'applied', 'Seek observed');
+    expect(playhead()).toBe(80);
+    expect(clock.startedAt).toBe(origin);
+    expect(clock.values.elapsed.textContent).toBe('00:10');
+    pointer('mouseleave');
+    expect(clock.hoverLabel.hidden).toBe(true);
+    railKey('Home');
+    expect(writes[1].value).toBe(0);
   });
 
   it('keeps projected bands fixed from zero to the cycle target and paints a single bounded grid', () => {
     setLength('10');
     update({ cycle: 4.5, bpm: 120 });
     const grid = clock.liveGrid;
-    expect(grid.startCycle).toBe(0);
-    expect(grid.endCycle).toBe(10);
     expect(grid.cycleSpan).toBe(10);
     expect(clock.rail.querySelectorAll('canvas').length).toBe(1);
     expect(clock.panel.getItem().querySelectorAll('.tidal-clock-rail').length).toBe(1);
@@ -429,11 +428,9 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     setLength('00:20');
     clock.startedAt = performance.now() - 10500;
     update({ cycle: 2.5, bpm: 120, beatsPerCycle: 4 });
-    expect(clock.liveGrid.startCycle).toBeLessThan(0);
-    expect(pixel(0.05)[3]).toBe(0);
-    const cycleOneAndHalf = (1.5 - clock.liveGrid.startCycle) / clock.liveGrid.cycleSpan;
-    expect(pixel(cycleOneAndHalf)[3]).toBe(255);
-    expect(clock.rail.getAttribute('role')).toBe('progressbar');
+    expect(pixel(0.05)[3]).toBe(255);
+    expect(pixel(0.95)[3]).toBe(255);
+    expect(clock.rail.getAttribute('role')).toBe('slider');
     expect(writes).toEqual([]);
   });
 
@@ -478,7 +475,7 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     expect(clock.toggle.textContent).toContain(' · +00:01 overtime (est.)');
   });
 
-  it('counts timed overtime and keeps rail gestures read-only regardless of musical position', () => {
+  it('keeps timed overtime when seeking back to zero', () => {
     clock.startedAt = performance.now() - 300100;
     update({ cycle: 500, bpm: 80 });
     expect(clock.values.remaining.textContent).toBe('<1s');
@@ -490,11 +487,7 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     expect(clock.values.remaining.textContent).toBe('00:10');
     expect(caption('remaining')).toContain('Overtime');
     expect(clock.livePosition.progress).toBe(1);
-    expect(clock.rail.getAttribute('role')).toBe('progressbar');
-    spyOn(clock.rail, 'getBoundingClientRect').andReturn({ left: 100, width: 800 });
-    clock.rail.dispatchEvent(new MouseEvent('click', { clientX: 500 }));
-    for (const key of ['Home', 'End', 'ArrowRight', 'ArrowLeft']) railKey(key);
-    expect(writes).toEqual([]);
+    expect(clock.rail.getAttribute('role')).toBe('slider');
     clock.editButtons.cycle.click();
     input('0');
     expect(writes[0].action).toBe('seek');
@@ -574,6 +567,12 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     update({ link: true, cycle: 1100 });
     spyOn(clock.rail, 'getBoundingClientRect').andReturn({ left: 100, width: 800 });
     const click = clientX => clock.rail.dispatchEvent(new MouseEvent('click', { clientX }));
+    pointer('mousemove', 100);
+    expect(clock.hoverLabel.textContent).toBe('Section 1 · Cycle 0');
+    pointer('mousemove', 900);
+    expect(clock.hoverLabel.textContent).toBe('Section 26 · Cycle 200');
+    pointer('mousemove', 300);
+    expect(clock.hoverLabel.textContent).toBe('Section 7 · Cycle 50');
     click(300);
     expect(clock.confirmBox.hidden).toBe(true);
     expect(writes[0].action).toBe('seek');
@@ -641,7 +640,7 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     atom.config.set('pulsar-tidal-clock.setLength', '05:00');
     railKey('End');
     expect(writes.length).toBe(1);
-    expect(clock.rail.getAttribute('role')).toBe('progressbar');
+    expect(clock.rail.getAttribute('role')).toBe('slider');
   });
 
   it('requires confirmation for Link seek and reset, separates hush and handles session loss', () => {
@@ -960,6 +959,12 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
       expect(clock.values.remaining.textContent).toBe('02:48');
       checkLayout(width);
       await capture(`dashboard-${width}`);
+      const rect = clock.rail.getBoundingClientRect();
+      pointer('mousemove', rect.right - 1);
+      expect(clock.hoverLabel.getBoundingClientRect().right).toBeLessThan(rect.right + 1);
+      pointer('mousemove', rect.left + rect.width * 0.405);
+      await capture(`hover-${width}`);
+      pointer('mouseleave');
       setLength('200');
       update({ cycle: 70.5 });
       expect(clock.values.target.textContent).toBe('200 cycles');

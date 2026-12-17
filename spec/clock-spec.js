@@ -50,6 +50,7 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
 
   afterEach(() => {
     if (clock) clock.stop();
+    atom.views.getView(atom.workspace).remove();
     const child = repl?.ghci?.process;
     if (child && child.exitCode === null && child.signalCode === null) {
       repl.ghci.writeLine(':quit');
@@ -113,7 +114,7 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
       expect(clock.snapshot.link).toBe(false);
       expect(clock.snapshot.beatsPerCycle).toBe(4);
       expect(fs.existsSync(registration)).toBe(true);
-      expect(clock.rail.getAttribute('role')).toBe('progressbar');
+      expect(clock.rail.getAttribute('role')).toBe('slider');
       expect(clock.values.target.textContent).toBe('05:00');
       expect(clock.sectionInput.value).toBe('8');
       expectSection(8);
@@ -132,7 +133,25 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
       expect(clock.hushButton.disabled).toBe(false);
       setLength('05:00');
     });
-    runs(() => apply('bpm', '128'));
+    let previewCycle;
+    runs(() => {
+      document.getElementById('jasmine-content').appendChild(atom.views.getView(atom.workspace));
+      const rect = clock.rail.getBoundingClientRect();
+      expect(rect.width).toBeGreaterThan(0);
+      const clientX = rect.left + rect.width / 2;
+      clock.rail.dispatchEvent(new MouseEvent('mousemove', { clientX }));
+      previewCycle = Number(clock.hoverLabel.textContent.split('Cycle ')[1]);
+      expect(previewCycle).toBeGreaterThan(0);
+      clock.rail.dispatchEvent(new MouseEvent('click', { clientX }));
+      commandId = clock.pending.id;
+    });
+    waitsFor(() => applied(), 'real timed bar seek acknowledgement', 13000);
+    runs(() => {
+      expect(Math.abs(clock.snapshot.cycle - previewCycle)).toBeLessThan(2);
+      expect(parseFloat(clock.playhead.style.left)).toBeGreaterThan(45);
+      expect(clock.startedAt).toBe(origin);
+      apply('bpm', '128');
+    });
     waitsFor(() => applied(), 'real Tidal BPM acknowledgement', 13000);
     runs(() => {
       expect(Number(clock.values.bpm.textContent)).toBe(128);
@@ -178,6 +197,7 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
     });
     waitsFor(() => applied(), 'real adjacent-section seek acknowledgement', 13000);
     runs(() => {
+      expect(parseFloat(clock.playhead.style.left)).toBeGreaterThan(87);
       expect(clock.snapshot.cycle).toBeGreaterThan(175);
       expect(clock.snapshot.cycle).toBeLessThan(178);
       expectSection(16);

@@ -1,12 +1,333 @@
--- Start Clock supplies tidalPulsarPath in the current GHCi session.
+-- Loaded only by Start Clock, after the selected GHCi has created tidal.
+-- The caller supplies tidalPulsarToken (32 lowercase hex characters).
 import qualified Control.Concurrent as PulsarThread
+import qualified Control.Concurrent.STM as PulsarSTM
+import qualified Control.Exception as PulsarException
+import qualified Control.Monad as PulsarMonad
+import qualified Data.Bits as PulsarBits
+import qualified Data.ByteString.Char8 as PulsarBytes
+import qualified Data.Char as PulsarChar
+import qualified Data.IORef as PulsarRef
+import qualified Data.List as PulsarList
+import qualified Data.Time.Clock.POSIX as PulsarTime
+import qualified GHC.Clock as PulsarMonotonic
+import qualified Sound.Tidal.Clock as PulsarClock
+import qualified System.Directory as PulsarDir
+import qualified System.Environment as PulsarEnv
+import qualified System.FilePath as PulsarPath
+import qualified System.IO as PulsarIO
+import qualified System.IO.Error as PulsarError
+import qualified System.Posix.Directory as PulsarPosixDir
+import qualified System.Posix.Files as PulsarFiles
+import qualified System.Posix.Process as PulsarProcess
+import qualified System.Posix.IO as PulsarPosixIO
+import qualified System.Posix.Signals as PulsarSignals
+import qualified System.Posix.User as PulsarUser
+import qualified System.Timeout as PulsarTimeout
+import qualified Text.Read as PulsarRead
 
 :{
-tidalPulsarClock <- PulsarThread.forkIO $ do
-  let tick = do
-        cycleNow <- streamGetnow tidal
-        writeFile tidalPulsarPath (show (realToFrac cycleNow :: Double) ++ "\n")
-        PulsarThread.threadDelay 250000
-        tick
-  tick
+let pulsarMillis :: IO Integer
+    pulsarMillis = floor . (* 1000) <$> PulsarTime.getPOSIXTime
+    pulsarValidToken s = length s == 32 && PulsarList.all (`elem` ("0123456789abcdef" :: String)) s
+    pulsarPrivateStat isType st = do
+      uid <- PulsarUser.getEffectiveUserID
+      return (isType st && PulsarFiles.fileOwner st == uid && PulsarFiles.fileMode st PulsarBits..&. 0o077 == 0)
+    pulsarPrivate isType p = PulsarFiles.getSymbolicLinkStatus p >>= pulsarPrivateStat isType
+    pulsarCatchIO action fallback = PulsarException.catch action (\e -> fallback (e :: IOError))
+    pulsarCatchSync action fallback = PulsarException.catch action $ \e -> case (PulsarException.fromException e :: Maybe PulsarException.AsyncException) of
+      Just _ -> PulsarException.throwIO e
+      Nothing -> fallback (e :: PulsarException.SomeException)
+    pulsarMessage e = take 512 (map (\c -> if PulsarChar.isControl c then ' ' else c) (PulsarException.displayException e))
+    pulsarRemove p = pulsarCatchIO (PulsarDir.removeFile p) (\e -> if PulsarError.isDoesNotExistError e then return () else PulsarException.throwIO e)
+    pulsarMakeRoot root = do
+      pulsarCatchIO (PulsarPosixDir.createDirectory root 0o700) (\e -> if PulsarError.isAlreadyExistsError e then return () else PulsarException.throwIO e)
+      ok <- pulsarPrivate PulsarFiles.isDirectory root
+      PulsarMonad.unless ok (ioError (userError "Tidal Clock IPC root must be a private directory owned by you"))
+    pulsarRegistration name = case PulsarList.stripPrefix "p-" name of
+      Just rest -> case break (== '-') rest of
+        (digits, '-':token) | not (null digits) && PulsarList.all PulsarChar.isDigit digits && pulsarValidToken token -> PulsarRead.readMaybe digits
+        _ -> Nothing
+      Nothing -> Nothing
+    pulsarAlive pid = if pid <= 0 then return True else pulsarCatchIO (PulsarSignals.signalProcess PulsarSignals.nullSignal pid >> return True) (\e -> return (not (PulsarError.isDoesNotExistError e)))
+    pulsarActive root = do
+      names <- PulsarDir.listDirectory root
+      if length names > 512 then ioError (userError "Tidal Clock IPC directory has too many entries") else fmap concat $ PulsarMonad.forM names $ \name -> case pulsarRegistration name of
+        Nothing -> return []
+        Just pid -> do
+          alive <- pulsarAlive pid
+          return (if alive then [name] else [])
+    pulsarTemp name = case PulsarList.stripPrefix ".request-" name of
+      Just token -> pulsarValidToken token
+      Nothing -> ".clock-tmp-" `PulsarList.isPrefixOf` name && length name < 128
+    pulsarClean dir attempts = do
+      ok <- pulsarPrivate PulsarFiles.isDirectory dir
+      PulsarMonad.unless ok (ioError (userError "Invalid Tidal Clock registration"))
+      names <- PulsarDir.listDirectory dir
+      let owned name = name `elem` (["state","request","blocked","failed","stop"] :: [String]) || pulsarTemp name
+      PulsarMonad.forM_ (filter (\name -> owned name && name /= "stop") names ++ filter (=="stop") names) $ \name -> do
+        let p = dir PulsarPath.</> name
+        valid <- pulsarCatchIO (pulsarPrivate PulsarFiles.isRegularFile p) (const (return False))
+        PulsarMonad.when valid (pulsarRemove p)
+      pulsarCatchIO (PulsarDir.removeDirectory dir) $ \e ->
+        if attempts > (0 :: Int) then PulsarThread.threadDelay 50000 >> pulsarClean dir (attempts-1) else PulsarException.throwIO e
+    pulsarPruneDead root = do
+      names <- PulsarDir.listDirectory root
+      PulsarMonad.forM_ (take 512 names) $ \name -> case pulsarRegistration name of
+        Nothing -> return ()
+        Just pid -> do
+          alive <- pulsarAlive pid
+          PulsarMonad.unless alive (pulsarCatchIO (pulsarClean (root PulsarPath.</> name) 0) (const (return ())))
+    pulsarRoot = do
+      home <- PulsarDir.getHomeDirectory
+      maybe (home PulsarPath.</> ".tidal-pulsar-clock-ipc") id <$> PulsarEnv.lookupEnv "TIDAL_PULSAR_CLOCK_DIR"
+    pulsarSole root name = pulsarCatchIO (do
+      rootOk <- pulsarPrivate PulsarFiles.isDirectory root
+      ownOk <- pulsarPrivate PulsarFiles.isDirectory (root PulsarPath.</> name)
+      active <- pulsarActive root
+      stopping <- PulsarDir.doesPathExist (root PulsarPath.</> name PulsarPath.</> "stop")
+      return (rootOk && ownOk && not stopping && active == [name])) (const (return False))
+    pulsarAtomic dir name body = PulsarException.bracketOnError (PulsarIO.openTempFile dir ".clock-tmp-") (\(tmp,h) -> pulsarCatchIO (PulsarIO.hClose h) (const (return ())) >> pulsarRemove tmp) $ \(tmp,h) -> do
+      PulsarIO.hPutStr h body
+      PulsarIO.hClose h
+      PulsarDir.renameFile tmp (dir PulsarPath.</> name)
+    pulsarReadRequest p = pulsarCatchIO (do
+      initial <- PulsarFiles.getSymbolicLinkStatus p
+      if not (PulsarFiles.isRegularFile initial) then return (Just []) else PulsarException.mask $ \restore -> do
+        fd <- PulsarPosixIO.openFd p PulsarPosixIO.ReadOnly (PulsarPosixIO.defaultFileFlags {PulsarPosixIO.nofollow=True,PulsarPosixIO.nonBlock=True})
+        st <- PulsarFiles.getFdStatus fd `PulsarException.onException` PulsarPosixIO.closeFd fd
+        ok <- pulsarPrivateStat PulsarFiles.isRegularFile st
+        if not ok || PulsarFiles.fileSize st > 512 then PulsarPosixIO.closeFd fd >> return (Just []) else do
+          h <- PulsarPosixIO.fdToHandle fd `PulsarException.onException` PulsarPosixIO.closeFd fd
+          body <- restore (PulsarBytes.hGet h 513) `PulsarException.finally` PulsarIO.hClose h
+          return (Just (if PulsarBytes.length body > 512 then [] else words (PulsarBytes.unpack body)))) (\e -> if PulsarError.isDoesNotExistError e then return Nothing else PulsarException.throwIO e)
+    pulsarFinite n = not (isNaN n || isInfinite n)
+    pulsarCommand action value = case action of
+      "bpm" | pulsarFinite value && value >= 20 && value <= 999 -> Just ("bpm", value)
+      "seek" | pulsarFinite value && value >= 0 && value <= 1000000000 -> Just ("seek", value)
+      "reset" | value == 0 -> Just ("seek", 0)
+      "hush" | value == 0 -> Just ("hush", 0)
+      _ -> Nothing
+    pulsarStart token stream = do
+      PulsarMonad.unless (pulsarValidToken token) (ioError (userError "Invalid Tidal Clock launch token"))
+      root <- pulsarRoot
+      pulsarMakeRoot root
+      pulsarPruneDead root
+      pid <- PulsarProcess.getProcessID
+      let name = "p-" ++ show pid ++ "-" ++ token
+          dir = root PulsarPath.</> name
+          request = dir PulsarPath.</> "request"
+          cfg = sConfig stream
+          listenerOk = not (cCtrlListen cfg) || maybe False (const True) (sListen stream)
+          sole = pulsarSole root name
+          controllable = (&& listenerOk) <$> sole
+          cleanup = pulsarClean dir 20
+      PulsarPosixDir.createDirectory dir 0o700
+      ack <- PulsarRef.newIORef ("-", "none", "")
+      recent <- PulsarRef.newIORef []
+      published <- PulsarRef.newIORef (-1 :: Integer, 0 :: Integer, ("-", "none", ""))
+      lastAccepted <- PulsarRef.newIORef (-1 :: Integer)
+      let note id status msg = PulsarRef.writeIORef ack (id,status,msg)
+          sample = do
+            c <- realToFrac <$> streamGetnow stream :: IO Double
+            bpm <- realToFrac <$> streamGetBPM stream :: IO Double
+            return (c,bpm)
+          heartbeat seq = do
+            (id,status,msg) <- PulsarRef.readIORef ack
+            (c,bpm) <- sample
+            now <- pulsarMillis
+            ok <- controllable
+            pulsarAtomic dir "state" (unlines ["1",name,show (seq :: Integer),show now,show c,show bpm,show (realToFrac (cBeatsPerCycle cfg) :: Double),if cEnableLink cfg then "1" else "0",if ok then "online" else "conflict",id,status,msg])
+            PulsarRef.writeIORef published (seq,now,(id,status,msg))
+            PulsarThread.threadDelay 250000
+            heartbeat (seq+1)
+          actionConsumed = do
+            ok <- controllable
+            if not ok then return False else do
+              slot <- PulsarSTM.readTVarIO (PulsarClock.rAction (sClockRef stream))
+              case slot of
+                PulsarClock.NoAction -> return True
+                _ -> PulsarThread.threadDelay 50000 >> actionConsumed
+          confirm action value (before,beforeBPM,beforeAt) = do
+            ok <- controllable
+            if not ok then return False else do
+              (c,bpm) <- sample
+              observedAt <- PulsarMonotonic.getMonotonicTimeNSec
+              let cps = bpm / (60 * realToFrac (cBeatsPerCycle cfg))
+                  elapsed = fromIntegral (observedAt-beforeAt) / 1000000000
+                  natural = before + elapsed * beforeBPM / (60 * realToFrac (cBeatsPerCycle cfg))
+                  tolerance = max 0.05 (cps * 0.25)
+                  reached = c >= value && c <= value + tolerance
+                  distinct = abs (bpm-beforeBPM) <= 0.01 && abs (c-natural) > tolerance
+              case action of
+                "bpm" | abs (bpm-value) <= 0.01 -> return True
+                "seek" | reached -> return distinct
+                "hush" -> return True
+                _ -> PulsarThread.threadDelay 50000 >> confirm action value (before,beforeBPM,beforeAt)
+          dispatchAllowed deadline = do
+            ok <- controllable
+            now <- pulsarMillis
+            return (ok && now < deadline)
+          expired = Left "Command expired or ownership changed before dispatch"
+          dispatch deadline action value = case action of
+            "hush" -> do
+              allowed <- dispatchAllowed deadline
+              if not allowed then return expired else PulsarException.mask_ $ do
+                -- Same update as Tidal 1.10.1 streamHush, without waiting for a busy registry.
+                -- Keep filesystem checks outside the rendering thread's pattern lock.
+                locked <- PulsarThread.tryTakeMVar (sPMapMV stream)
+                case locked of
+                  Nothing -> return (Left "Tidal pattern registry is busy; command rejected")
+                  Just patterns -> do
+                    let updated = fmap (\x -> x {psPattern = silence,psHistory = silence : psHistory x}) patterns
+                    PulsarThread.putMVar (sPMapMV stream) updated `PulsarException.onException` PulsarThread.putMVar (sPMapMV stream) patterns
+                    return (Right ())
+            _ -> do
+              allowed <- dispatchAllowed deadline
+              if not allowed then return expired else PulsarSTM.atomically $ do
+                -- Atomic nonwaiting variant of tidal-link 1.2.0 setClock/setBPM.
+                let slot = PulsarClock.rAction (sClockRef stream)
+                    desired = if action == "bpm" then PulsarClock.SetTempo (toRational value) else PulsarClock.SetCycle (toRational value)
+                current <- PulsarSTM.readTVar slot
+                case current of
+                  PulsarClock.NoAction -> PulsarSTM.writeTVar slot desired >> return (Right ())
+                  _ -> return (Left "Tidal scheduler action slot is busy; command rejected")
+          run id deadline action value = do
+            ok <- controllable
+            now <- pulsarMillis
+            (_,sampledAt,_) <- PulsarRef.readIORef published
+            if not ok then return (id,"rejected","Ambiguous Tidal stream ownership") else if deadline <= now || abs (now-sampledAt) > 3000 then return (id,"rejected","Command or heartbeat expired") else do
+              note id "accepted" "Waiting for Tidal"
+              queued <- PulsarTimeout.timeout (fromInteger ((deadline-now)*1000)) $ do
+                (before,beforeBPM) <- sample
+                beforeAt <- PulsarMonotonic.getMonotonicTimeNSec
+                submitted <- dispatch deadline action value
+                return ((\() -> (before,beforeBPM,beforeAt)) <$> submitted)
+              case queued of
+                Nothing -> return (id,"uncertain","Command dispatch timed out; no automatic retry")
+                Just (Left reason) -> return (id,"rejected",reason)
+                Just (Right baseline) -> do
+                  observed <- PulsarTimeout.timeout 10000000 $ do
+                    consumed <- if action == "hush" then return True else actionConsumed
+                    if not consumed then return False else do
+                      -- Seek is scheduled for an audible cycle at now + processAhead.
+                      -- The action slot empties before the scheduler applies the action.
+                      PulsarThread.threadDelay (if action == "seek" then max 50000 (ceiling (cProcessAhead cfg * 1000000)) else 50000)
+                      confirm action value baseline
+                  case observed of
+                    Just True -> return (id,"applied",if action == "hush" then "Hush applied; sounding tails may continue" else "Observed requested Tidal position or tempo")
+                    _ -> return (id,"uncertain","Tidal result not confirmed; no automatic retry")
+          handle fields = case fields of
+            ["1", session, id, basis, expiry, action, raw] | pulsarValidToken id -> do
+              now <- pulsarMillis
+              seen <- PulsarRef.readIORef recent
+              (latest,sampledAt,_) <- PulsarRef.readIORef published
+              previous <- PulsarRef.readIORef lastAccepted
+              case (PulsarRead.readMaybe basis, PulsarRead.readMaybe expiry, PulsarRead.readMaybe raw) of
+                (Just seq, Just deadline, Just value) | session == name && seq > previous && seq <= latest && latest-seq <= 12 && abs (now-sampledAt) <= 3000 && deadline > now && deadline <= now+2000 && id `notElem` seen -> case pulsarCommand action value of
+                  Just (cmd,n) -> do
+                    PulsarRef.writeIORef recent (take 256 (id:seen))
+                    PulsarRef.writeIORef lastAccepted seq
+                    Just <$> run id deadline cmd n
+                  Nothing -> return (Just (id,"rejected","Unsupported command or value"))
+                _ -> return (Just (id,"rejected","Invalid, expired, duplicate or wrong-session request"))
+            _ -> return Nothing
+          awaitPublished previous result = do
+            (seq,_,observed) <- PulsarRef.readIORef published
+            if seq > previous && observed == result then return () else PulsarThread.threadDelay 10000 >> awaitPublished previous result
+          publishTerminal result = do
+            (previous,_,_) <- PulsarRef.readIORef published
+            PulsarRef.writeIORef ack result
+            publishedResult <- PulsarTimeout.timeout 3000000 (awaitPublished previous result)
+            PulsarMonad.when (publishedResult == Nothing) (ioError (userError "Tidal Clock acknowledgement publication timed out"))
+          commands = do
+            next <- pulsarReadRequest request
+            case next of
+              Nothing -> return ()
+              Just fields -> do
+                result <- pulsarCatchSync (handle fields) (\e -> case fields of {"1":_:id:_ | pulsarValidToken id -> return (Just (id,"uncertain","Tidal command failed; no automatic retry: " ++ pulsarMessage e)); _ -> return Nothing})
+                -- Release the completed request before exposing its terminal ack.
+                -- Wait for that ack to be published before processing another request.
+                pulsarRemove request
+                PulsarMonad.forM_ result publishTerminal
+            PulsarThread.threadDelay 50000
+            commands
+          waitOwner n = do
+            alone <- sole
+            if alone || n <= (0 :: Int) then return alone else PulsarThread.threadDelay 100000 >> waitOwner (n-1)
+      -- Registrations appear atomically before either writer starts. A contender
+      -- blocks both clients and commands; only a sole registration may start.
+      alone <- waitOwner 20
+      workers <- if not alone || not listenerOk then do
+        let detail = if not listenerOk
+              then "Tidal Clock conflict: Tidal could not open control listener port " ++ show (cCtrlPort cfg) ++ ". Resolve that port conflict, reboot TidalCycles and Start Clock again."
+              else "Tidal Clock conflict: stop the other clock/session and start again."
+        pulsarAtomic dir "blocked" (detail ++ "\n")
+        putStrLn detail
+        return []
+      else do
+        let startWorker label action = do
+              done <- PulsarThread.newEmptyMVar
+              thread <- PulsarThread.forkFinally action (PulsarThread.putMVar done)
+              return (label,thread,done)
+        PulsarMonad.sequence [startWorker "heartbeat" (heartbeat 0),startWorker "command worker" commands]
+      let reportFailure detail = do
+            putStrLn ("Tidal Clock " ++ detail)
+            pulsarCatchIO (pulsarAtomic dir "failed" (detail ++ "\n")) (\e -> putStrLn ("Tidal Clock could not write diagnostic: " ++ pulsarMessage e))
+          joinWorkers active = PulsarMonad.forM_ active $ \(_,thread,done) -> do
+            finished <- PulsarThread.tryReadMVar done
+            case finished of
+              Nothing -> PulsarThread.killThread thread >> PulsarMonad.void (PulsarThread.readMVar done)
+              Just _ -> return ()
+          stopPath = dir PulsarPath.</> "stop"
+          stopGeneration consumed = pulsarCatchIO (do
+            st <- PulsarFiles.getSymbolicLinkStatus stopPath
+            return (Just (PulsarFiles.deviceID st,PulsarFiles.fileID st,PulsarFiles.modificationTimeHiRes st))) (\e -> return (if PulsarError.isDoesNotExistError e then Nothing else consumed))
+          watchStop active consumed = do
+            marker <- stopGeneration consumed
+            if marker /= Nothing && marker /= consumed then do
+              joinWorkers active
+              -- Consume this stop before listing/removing other entries: cleanup can fail
+              -- even when the exact marker is writable. Keep listening for a fresh stop.
+              pulsarCatchIO (pulsarRemove stopPath >> cleanup) (\e -> do
+                reportFailure ("stop cleanup failed: " ++ pulsarMessage e)
+                watchStop [] marker)
+            else do
+              completed <- fmap concat $ PulsarMonad.forM active $ \(label,_,done) -> do
+                finished <- PulsarThread.tryReadMVar done
+                case finished of
+                  Nothing -> return []
+                  Just result -> return [label ++ " stopped: " ++ either pulsarMessage (const "unexpected exit") result]
+              case completed of
+                [] -> PulsarThread.threadDelay 50000 >> watchStop active marker
+                detail:_ -> do
+                  reportFailure detail
+                  joinWorkers active
+                  watchStop [] marker
+      _ <- PulsarThread.forkIO (watchStop workers Nothing)
+      return ()
+    tidalPulsarStop token = do
+      PulsarMonad.unless (pulsarValidToken token) (ioError (userError "Invalid Tidal Clock stop token"))
+      let checkDirectory p = do
+            valid <- pulsarCatchIO (Just <$> pulsarPrivate PulsarFiles.isDirectory p) (\e -> if PulsarError.isDoesNotExistError e then return Nothing else PulsarException.throwIO e)
+            case valid of
+              Nothing -> return False
+              Just True -> return True
+              Just False -> ioError (userError ("Invalid IPC directory owner, permissions or type: " ++ p))
+          stop = do
+            root <- pulsarRoot
+            pid <- PulsarProcess.getProcessID
+            let dir = root PulsarPath.</> ("p-" ++ show pid ++ "-" ++ token)
+                exists = do
+                  present <- checkDirectory root
+                  if present then checkDirectory dir else return False
+            active <- exists
+            PulsarMonad.when active (pulsarCatchIO (pulsarAtomic dir "stop" "stop\n") (\e -> do
+              -- If another Stop already removed this exact registration, stopping is idempotent.
+              absent <- if PulsarError.isDoesNotExistError e then not <$> exists else return False
+              PulsarMonad.unless absent (PulsarException.throwIO e)))
+      pulsarCatchIO stop (\e -> ioError (userError ("Tidal Clock Stop failed: " ++ pulsarMessage e ++ ". Repair the exact IPC directory owner/permissions, then retry in this same GHCi: tidalPulsarStop " ++ show token)))
+
 :}
+
+pulsarStart tidalPulsarToken tidal

@@ -1,22 +1,51 @@
 'use strict';
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const { execFileSync } = require('child_process');
 const menu = require('../menus/tidal-clock.json').menu[0].submenu[0].submenu;
+const shellQuote = value => "'" + value.replace(/'/g, "'\\''") + "'";
 
 describe('Tidal Clock with a local, silent GHCi stream', () => {
   const dispatch = index => atom.commands.dispatch(atom.views.getView(atom.workspace), menu[index].command);
-  let clock, repl, firstTick, output = '';
-  afterEach(() => {
-    if (clock) clock.stop();
-    if (repl) repl.ghci.destroy();
+  let clock, repl, fixture, originalRoot, firstSequence, registration, commandId, output = '';
+  const apply = (field, value) => {
+    clock.editButtons[field].click();
+    clock.editorInput.value = value;
+    clock.editorForm.dispatchEvent(new Event('submit', { cancelable: true }));
+    expect(clock.pending).toBeTruthy();
+    commandId = clock.pending.id;
+  };
+  const applied = () => clock.snapshot?.ack?.id === commandId && clock.snapshot.ack.status === 'applied' && !clock.pending;
+
+  beforeEach(() => {
+    fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'tidal-clock-integration-'));
+    originalRoot = process.env.TIDAL_PULSAR_CLOCK_DIR;
+    process.env.TIDAL_PULSAR_CLOCK_DIR = path.join(fixture, 'ipc');
+    const ghci = process.env.TIDAL_CLOCK_TEST_GHCI || execFileSync('/usr/bin/which', ['ghci'], { encoding: 'utf8' }).trim();
+    const ghcPkg = execFileSync('/usr/bin/which', ['ghc-pkg'], { encoding: 'utf8' }).trim();
+    fs.writeFileSync(path.join(fixture, 'ghci'), `#!/bin/sh\nexec ${shellQuote(ghci)} -ignore-dot-ghci "$@"\n`, { mode: 0o700 });
+    fs.symlinkSync(ghcPkg, path.join(fixture, 'ghc-pkg'));
   });
 
-  it('starts on demand, toggles, stops and restarts on the same stream', () => {
+  afterEach(() => {
+    if (clock) clock.stop();
+    const child = repl?.ghci?.process;
+    if (child && child.exitCode === null && child.signalCode === null) {
+      repl.ghci.writeLine(':quit');
+      waitsFor(() => child.exitCode !== null || child.signalCode !== null, 'test GHCi exit', 5000);
+    }
+    runs(() => {
+      if (!child || child.exitCode !== null || child.signalCode !== null) fs.rmSync(fixture, { recursive: true, force: true });
+      if (originalRoot === undefined) delete process.env.TIDAL_PULSAR_CLOCK_DIR;
+      else process.env.TIDAL_PULSAR_CLOCK_DIR = originalRoot;
+    });
+  });
+
+  it('starts on demand, changes real BPM and cycle, stops and restarts, tears down on GHCi exit', () => {
     jasmine.useRealClock();
     waitsForPromise(() => atom.packages.activatePackage('status-bar'));
-    waitsForPromise(() => atom.packages.activatePackage(path.resolve(__dirname, '..')).then(pkg => {
-      clock = pkg.mainModule;
-    }));
+    waitsForPromise(() => atom.packages.activatePackage(path.resolve(__dirname, '..')).then(pkg => { clock = pkg.mainModule; }));
     runs(() => {
       dispatch(0);
       expect(clock.timer).toBeFalsy();
@@ -25,6 +54,9 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
     waitsForPromise(() => {
       const pkg = atom.packages.loadPackage(path.resolve(__dirname, '../../tidalcycles'));
       atom.config.set('tidalcycles.bootTidalPath', path.join(__dirname, 'BootTidal.hs'));
+      atom.config.set('tidalcycles.ghciPath', path.join(fixture, 'ghci'));
+      atom.config.set('tidalcycles.ghciWorkingDirectory', fixture);
+      atom.config.set('tidalcycles.interpreter', 'default');
       atom.config.set('tidalcycles.superDirt.autostart', false);
       atom.config.set('tidalcycles.eventHighlighting.enable', false);
       atom.config.set('tidalcycles.oscEval.enable', false);
@@ -41,36 +73,61 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
     runs(() => {
       expect(clock.timer).toBeFalsy();
       dispatch(0);
-      const dir = clock.directory;
+      const token = clock.token;
       dispatch(0);
-      expect(clock.directory).toBe(dir);
+      expect(clock.token).toBe(token);
       expect(clock.tile).toBeTruthy();
       expect(clock.session).toBe(repl.ghci);
       dispatch(2);
       expect(clock.panel.isVisible()).toBe(true);
       dispatch(2);
       expect(clock.panel.isVisible()).toBe(false);
+      dispatch(2);
     });
-    waitsFor(() => clock.connection?.classList.contains('is-live'), 'live clock', 5000);
-    runs(() => { firstTick = clock.lastTickAt; });
-    waitsFor(() => clock.lastTickAt > firstTick, 'second live update', 3000);
+    waitsFor(() => clock.snapshot?.status === 'online', 'live clock', 10000);
     runs(() => {
-      const dir = clock.directory;
+      firstSequence = clock.snapshot.sequence;
+      registration = path.join(fixture, 'ipc', clock.snapshot.session);
+      expect(clock.snapshot.link).toBe(false);
+      expect(clock.snapshot.beatsPerCycle).toBe(4);
+      expect(fs.existsSync(registration)).toBe(true);
+    });
+    waitsFor(() => clock.snapshot.sequence > firstSequence, 'second live update', 3000);
+    runs(() => apply('bpm', '128'));
+    waitsFor(() => applied(), 'real Tidal BPM acknowledgement', 13000);
+    runs(() => {
+      expect(Number(clock.values.bpm.textContent)).toBe(128);
+      repl.ghci.writeLine('streamGetBPM tidal >>= \\b -> putStrLn ("TEST_BPM " ++ show (realToFrac b :: Double))');
+      // Submit the next command immediately after the terminal ack, with no UI delay.
+      apply('cycle', '160');
+    });
+    waitsFor(() => output.includes('TEST_BPM 128.0'), 'independent GHCi BPM sample', 5000);
+    waitsFor(() => applied(), 'real Tidal seek acknowledgement', 13000);
+    runs(() => {
+      expect(clock.snapshot.cycle).toBeGreaterThan(159);
+      expect(clock.snapshot.cycle).toBeLessThan(162);
+      expect(clock.values.movement.textContent).toBe('2');
+      repl.ghci.writeLine('streamGetnow tidal >>= \\c -> putStrLn ("TEST_CYCLE " ++ show (realToFrac c :: Double))');
+    });
+    waitsFor(() => /TEST_CYCLE [\d.]+/.test(output), 'independent GHCi cycle sample', 5000);
+    runs(() => {
+      const realCycle = Number(/TEST_CYCLE ([\d.]+)/.exec(output)[1]);
+      expect(realCycle).toBeGreaterThan(159);
+      expect(realCycle).toBeLessThan(164);
       dispatch(1);
-      repl.ghci.writeLine('import qualified GHC.Conc as ClockTest');
-      repl.ghci.writeLine('ClockTest.threadStatus tidalPulsarClock >>= print');
       expect(clock.tile).toBeFalsy();
       expect(clock.panel).toBeFalsy();
-      expect(fs.existsSync(dir)).toBe(false);
       repl.ghci.writeLine('streamGetnow tidal >>= print >> putStrLn "TEST_STILL_LIVE"');
     });
+    waitsFor(() => !fs.existsSync(registration), 'bridge registration cleanup', 5000);
     waitsFor(() => output.includes('TEST_STILL_LIVE'), 'stream after stop', 5000);
+    runs(() => dispatch(0));
+    waitsFor(() => clock.snapshot?.status === 'online', 'restarted clock', 10000);
     runs(() => {
-      expect(output).toMatch(/Thread(Finished|Died)/);
-      dispatch(0);
+      expect(path.join(fixture, 'ipc', clock.snapshot.session)).not.toBe(registration);
+      repl.ghci.writeLine(':quit');
     });
-    waitsFor(() => clock.connection?.classList.contains('is-live'), 'restarted clock', 5000);
-    runs(() => repl.destroy());
-    waitsFor(() => !clock.timer && !clock.tile, 'cleanup after session exit', 3000);
+    waitsFor(() => !clock.timer && !clock.tile && !clock.panel, 'cleanup after session exit', 5000);
+    runs(() => { expect(clock.session).toBe(null); expect(clock.bridge).toBe(null); });
   });
 });

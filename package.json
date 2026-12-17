@@ -1,18 +1,37 @@
 {
   "name": "pulsar-tidal-clock",
   "version": "0.1.0",
-  "repository": "https://github.com/kasparsj/pulsar-tidal-clock.git",
-  "description": "Live TidalCycles cycle, movement, section and set progress in Pulsar",
+  "description": "Live TidalCycles performance clock with editable position, tempo and arrangement controls",
   "main": "./lib/main",
-  "engines": { "atom": ">=1.0.0" },
+  "engines": {
+    "atom": ">=1.0.0"
+  },
   "consumedServices": {
-    "status-bar": { "versions": { "^1.0.0": "consumeStatusBar" } }
+    "status-bar": {
+      "versions": {
+        "^1.0.0": "consumeStatusBar"
+      }
+    }
   },
   "configSchema": {
-    "bpm": {"type":"number","default":128,"minimum":1,"description":"Fixed arrangement tempo used to calculate musical time"},
-    "beatsPerCycle": {"type":"number","default":4,"minimum":0.25},
-    "cyclesPerSection": {"type":"integer","default":16,"minimum":1},
-    "sectionsPerMovement": {"type":"integer","default":10,"minimum":1},
-    "movements": {"type":"integer","default":6,"minimum":1}
-  }
+    "cyclesPerSection": {
+      "type": "integer",
+      "default": 16,
+      "minimum": 1,
+      "maximum": 1000000
+    },
+    "sectionsPerMovement": {
+      "type": "integer",
+      "default": 10,
+      "minimum": 1,
+      "maximum": 1000000
+    },
+    "movements": {
+      "type": "integer",
+      "default": 6,
+      "minimum": 1,
+      "maximum": 1000000
+    }
+  },
+  "repository": "https://github.com/kasparsj/pulsar-tidal-clock.git"
 }

@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { position, mmss, parseSetLength, parseCyclesPerSection, sectionAtCycle, railSpan, railFraction, motionAnchor, frameCycle, beatInCycle, numberInput, MAX_CYCLE, MIN_BPM, MAX_BPM } = require('../lib/position');
+const { position, mmss, parseSetLength, parseCyclesPerSection, sectionAtCycle, railSpan, seekTarget, railFraction, motionAnchor, frameCycle, beatInCycle, numberInput, MAX_CYCLE, MIN_BPM, MAX_BPM } = require('../lib/position');
 
 const config = (length, bpm = 128, beatsPerCycle = 4) => ({
   ...parseSetLength(length), bpm, beatsPerCycle
@@ -18,47 +18,67 @@ test('set length parses positive times and whole cycle counts, normalizing the i
   }
 });
 
-test('timed mode tracks elapsed real time independently of cycle, tempo and meter', () => {
-  const expected = { current: 75.5, seconds: 75.5, totalSeconds: 300,
-    remainingSeconds: 224.5, overtimeSeconds: 0, progress: 75.5 / 300 };
-  assert.deepEqual(position(0, config('05:00'), 75.5), expected);
-  assert.deepEqual(position(700, config('05:00', 60, 3), 75.5), expected);
-  assert.deepEqual(position(-0.2, config('05:00'), 75.5), expected);
-  assert.equal(position(200, config('05:00'), 0).progress, 0);
+test('absolute MM:SS seeks use the sampled rate and permit zero, fractions and overtime', () => {
+  const rate = config('05:00', 120);
+  assert.equal(seekTarget('00:00', rate), 0);
+  assert.equal(seekTarget('01:01', rate), 30.5);
+  assert.equal(seekTarget('06:00', rate), 180);
+  assert.equal(seekTarget('01:00', config('200', 138, 3)), 46);
+  for (const bad of ['00:60', '01:1', '-1:00', '1', '1e2:00', '999999999:00']) {
+    assert.throws(() => seekTarget(bad, rate));
+  }
+  const span = railSpan(rate);
+  assert.equal(span, 150);
+  const back = position(30, rate, span);
+  assert.equal(back.seconds, 60);
+  assert.equal(back.remainingSeconds, 240);
+  assert.equal(back.progress, 0.2);
+  assert.equal(position(30, config('05:00', 60, 3), span).remainingSeconds, 360);
+});
+
+test('whole-cycle times land exactly on section and overtime boundaries', () => {
+  for (const [time, bpm, end] of [['04:00', 104, 104], ['08:00', 116, 232]]) {
+    const sample = config(time, bpm);
+    assert.equal(railSpan(sample), end);
+    assert.equal(seekTarget(time, sample), end);
+    assert.equal(sectionAtCycle(seekTarget(time, sample), 8), end / 8 + 1);
+    assert.equal(position(end, sample, railSpan(sample)).overtimeSeconds, 0);
+  }
 });
 
 test('cycle mode uses absolute fractional cycle and current tempo for time estimates', () => {
-  const p = position(50.5, config('200'), 90);
+  const p = position(50.5, config('200'), 200);
   assert.equal(p.current, 50.5);
   assert.equal(p.progress, 50.5 / 200);
   assert.equal(p.totalSeconds, 375);
   assert.equal(p.seconds, 50.5 * 1.875);
   assert.equal(p.remainingSeconds, 149.5 * 1.875);
-  const tempo = position(50.5, config('200', 120, 3), 900);
+  const tempo = position(50.5, config('200', 120, 3), 200);
   assert.equal(tempo.progress, p.progress);
   assert.equal(tempo.totalSeconds, 300);
   assert.equal(tempo.seconds, 75.75);
   assert.equal(tempo.remainingSeconds, 224.25);
-  assert.equal(position(-0.2, config('200'), 90).progress, 0);
+  assert.equal(position(-0.2, config('200'), 200).progress, 0);
 });
 
 test('both modes saturate at the target, continue into overtime and allow moving back', () => {
-  for (const [setting, at] of [['05:00', 300], ['200', 200]]) {
+  for (const [setting, at] of [['05:00', 160], ['200', 200]]) {
     const c = config(setting);
-    const before = position(at - 0.1, c, at - 0.1);
+    assert.equal(railSpan(c), at);
+    const before = position(at - 0.1, c, at);
     assert.ok(before.progress < 1);
     assert.ok(before.remainingSeconds > 0);
     const exact = position(at, c, at);
     assert.equal(exact.progress, 1);
     assert.equal(exact.remainingSeconds, 0);
     assert.equal(exact.overtimeSeconds, 0);
-    const after = position(at * 2, c, at * 2);
+    const after = position(at * 2, c, at);
     assert.equal(after.progress, 1);
     assert.equal(after.remainingSeconds, 0);
     assert.equal(after.overtimeSeconds, exact.totalSeconds);
     assert.equal(after.seconds, exact.totalSeconds * 2);
   }
-  assert.equal(position(10, config('200'), 900).progress, 0.05);
+  assert.equal(position(10, config('200'), 200).progress, 0.05);
 });
 
 test('format beats and elapsed minutes across cycle and hour boundaries', () => {
@@ -79,8 +99,8 @@ test('reject invalid, malformed and overflowing position or tempo edits and samp
   assert.equal(numberInput('0', 'Cycle', 0, MAX_CYCLE), 0);
   assert.equal(numberInput(MAX_CYCLE, 'Cycle', 0, MAX_CYCLE), MAX_CYCLE);
   for (const bad of [0, NaN, Infinity, -1]) {
-    assert.throws(() => position(1, config('200', bad), 0));
-    assert.throws(() => position(1, config('200', 128, bad), 0));
+    assert.throws(() => position(1, config('200', bad), 200));
+    assert.throws(() => position(1, config('200', 128, bad), 200));
   }
   assert.throws(() => position(NaN, config('200'), 0));
   assert.throws(() => position(1, config('200'), -1));
@@ -104,21 +124,18 @@ test('absolute sections start at one, change on cycle boundaries and never wrap'
   assert.throws(() => sectionAtCycle(NaN, 8));
 });
 
-test('timed rail starts with a full projected duration of headroom after attachment', () => {
-  const timed = config('05:00');
-  for (const [cycle, span] of [[-0.5, 160], [0, 160], [159.99, 319.99], [160, 320], [160.13, 320.13], [172.5, 332.5]]) {
-    assert.equal(railSpan(cycle, timed), span);
-  }
-  const span = railSpan(0, timed);
+test('timed targets are absolute and preserve fractional cycles within transport bounds', () => {
+  const span = railSpan(config('05:00'));
+  assert.equal(span, 160);
   assert.equal(railFraction(160, span), 1);
   assert.equal(railFraction(160.13, span), 1);
   assert.equal(railFraction(-0.2, span), 0);
   assert.equal(railFraction(80, span), 0.5);
-  assert.equal(railSpan(MAX_CYCLE, timed), MAX_CYCLE);
-  assert.equal(railSpan(180, config('10')), 10);
-  assert.equal(railSpan(1, config('1000000000')), MAX_CYCLE);
-  assert.equal(railSpan(0, config('00:01', 120, 4)), 0.5);
-  assert.throws(() => railSpan(0, config('05:00', Infinity)));
+  assert.throws(() => railSpan(config('999999999:00')));
+  assert.equal(railSpan(config('10')), 10);
+  assert.equal(railSpan(config('1000000000')), MAX_CYCLE);
+  assert.equal(railSpan(config('00:01', 120, 4)), 0.5);
+  assert.throws(() => railSpan(config('05:00', Infinity)));
 });
 
 const wallStart = 1700000000000;

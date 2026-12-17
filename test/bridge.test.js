@@ -91,6 +91,28 @@ function inject(root, s, id, action, value, deadline, seq = s.sequence, session 
   fs.writeFileSync(file, `1 ${session} ${id} ${seq} ${deadline} ${action} ${value}\n`, { flag: 'wx', mode: 0o600 });
 }
 
+test('a time seek rejects rate or Link changes at the final read without publishing', t => {
+  const { root } = fixture(t);
+  const bridge = new Bridge(root);
+  const session = `p-${process.pid}-${token()}`;
+  fs.mkdirSync(path.join(root, session), { mode: 0o700 });
+  const request = path.join(root, session, 'request');
+  const shown = { status: 'online', session, sequence: 1, bpm: 120, beatsPerCycle: 4, link: false, ack: { status: 'none' } };
+  for (const change of [{ bpm: 120.0001 }, { beatsPerCycle: 3 }, { link: true }]) {
+    let reads = 0;
+    bridge.read = () => {
+      reads++;
+      return { ...shown, sequence: 2, ...change };
+    };
+    assert.throws(() => bridge.send(shown, 'seek', 30, { requireSameRate: true }), /context changed/);
+    assert.equal(reads, 1);
+    assert.equal(fs.existsSync(request), false);
+  }
+  bridge.read = () => ({ ...shown, sequence: 2, cycle: 12 });
+  bridge.send(shown, 'seek', 30, { requireSameRate: true });
+  assert.match(fs.readFileSync(request, 'utf8'), / seek 30\n$/);
+});
+
 test('state parser rejects stale, malformed, non-finite and partial snapshots', () => {
   const session = `p-${process.pid}-${token()}`;
   const now = Date.now();

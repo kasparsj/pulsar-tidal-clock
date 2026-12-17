@@ -118,7 +118,7 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
       expect(clock.values.target.textContent).toBe('05:00');
       expect(clock.sectionInput.value).toBe('8');
       expectSection(8);
-      expect(clock.livePosition.seconds).toBeLessThan(2);
+      expect(clock.values.elapsed.textContent).toBe('00:00');
       origin = clock.startedAt;
       setLength('00:01');
     });
@@ -167,7 +167,8 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
       expect(clock.snapshot.cycle).toBeLessThan(162);
       expectSection(8);
       expect(clock.startedAt).toBe(origin);
-      expect(clock.livePosition.seconds).toBeLessThan(60);
+      expect(clock.livePosition.seconds).toBeGreaterThan(298);
+      expect(performance.now() - origin).toBeLessThan(60000);
       setLength('200');
       expect(clock.rail.getAttribute('role')).toBe('slider');
       expect(clock.values.target.textContent).toBe('200 cycles');
@@ -214,6 +215,14 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
       expect(clock.livePosition.overtimeSeconds).toBeGreaterThan(0);
       expectSection(16);
       expect(clock.startedAt).toBe(origin);
+      apply('position', '01:00');
+    });
+    waitsFor(() => applied(), 'musical time seek acknowledgement', 13000);
+    runs(() => {
+      expect(clock.snapshot.cycle).toBeGreaterThan(31.9);
+      expect(clock.snapshot.cycle).toBeLessThan(34);
+      expect(clock.startedAt).toBe(origin);
+      expect(clock.livePosition.remainingSeconds).toBeGreaterThan(310);
       clock.hushButton.click();
       expect(clock.pending).toBeTruthy();
       commandId = clock.pending.id;
@@ -246,7 +255,7 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
     runs(() => {
       expect(path.join(fixture, 'ipc', clock.snapshot.session)).not.toBe(registration);
       expect(clock.startedAt).toBeGreaterThan(origin);
-      expect(clock.livePosition.seconds).toBeLessThan(2);
+      expect(clock.values.elapsed.textContent).toBe('00:00');
       expect(clock.values.target.textContent).toBe('05:00');
       expect(clock.sectionInput.value).toBe('16');
       expectSection(16);

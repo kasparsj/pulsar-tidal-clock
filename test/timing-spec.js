@@ -65,7 +65,8 @@ describe('Opt-in actual renderer timing', () => {
       position: parseFloat(clock.playhead.style.left) * clock.span / 100,
       edge: parseFloat(clock.progress.style.width) * clock.span / 100,
       separationPx: line.left + line.width / 2 - fill.right, railWidth: rail.width,
-      hidden: clock.playhead.hidden, elapsed: clock.livePosition?.seconds,
+      hidden: clock.playhead.hidden, elapsed: (now.mono - clock.startedAt) / 1000,
+      musicalSeconds: clock.livePosition?.seconds,
       remaining: clock.livePosition?.remainingSeconds, overtime: clock.livePosition?.overtimeSeconds,
       age: clock.anchor?.age, sampledAt: clock.snapshot?.sampledAt,
       visible: clock.panel.isVisible() && document.visibilityState === 'visible' });
@@ -285,8 +286,10 @@ describe('Opt-in actual renderer timing', () => {
     runs(() => {
       setPhase('timed rebase and Reset');
       atom.config.set('pulsar-tidal-clock.setLength', '05:00');
+      clock.update();
+      expect(clock.span).toBeCloseTo(230, 2);
       publish({ cycle: 10, beatsPerCycle: 4 });
-      expect(clock.span).toBeCloseTo(182.5, 2);
+      expect(clock.span).toBeCloseTo(230, 2);
       expect(clock.startedAt).toBe(startedAt);
       expectAligned();
     });

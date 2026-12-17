@@ -18,7 +18,7 @@
       "type": "string",
       "default": "05:00",
       "title": "Set length",
-      "description": "Enter MM:SS for elapsed time or a whole number of cycles."
+      "description": "Enter MM:SS to fix the end cycle at the current tempo and meter, or enter a whole number of cycles."
     },
     "cyclesPerSection": {
       "type": "integer",

@@ -1,7 +1,9 @@
 {
   "name": "pulsar-tidal-clock",
   "version": "0.2.0-rc.1",
+  "license": "GPL-3.0-only",
   "files": [
+    "LICENSE", "NOTICE.md",
     "README.md", "CHANGELOG.md", "clock.tidal",
     "lib/bridge.js", "lib/main.js", "lib/position.js", "lib/transport.js",
     "menus/tidal-clock.json", "styles/tidal-clock.less",

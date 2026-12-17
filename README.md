@@ -6,7 +6,9 @@ Track tempo, cycle, beat, section and performance time above the editor in [Puls
 
 *Captured in Pulsar with a simulated clock at 128 BPM and eight cycles per section.*
 
-## Local 0.2.0-rc.1 · quick start
+## 0.2.0-rc.1 · quick start
+
+[Download Clock and SHA256SUMS](https://github.com/kasparsj/pulsar-tidal-clock/releases/tag/v0.2.0-rc.1) · [GPL-3.0-only](LICENSE) · [Notices](NOTICE.md)
 
 Tested on macOS arm64 with Pulsar 1.133.1, tidalcycles 4.3.0 (default GHCi interpreter), GHCi 9.6.7 and Tidal 1.10.1. The editor integration uses internal APIs. [Changes](CHANGELOG.md)
 
@@ -38,7 +40,7 @@ isolated
 
 Before booting, confirm the disposable config, disable SuperDirt autostart, OSC evaluation and event highlighting, and record both old tidalcycles paths. Set GHCi Path and Boot Tidal Path to the two absolute paths printed above, respectively. Restart with `isolated` in the same shell. Boot once from a `.tidal` file. The bundled standalone script creates only a silent `tidal` stream, without Link or targets. The standalone tidal-listener interpreter is unsupported.
 
-**With `tidal-timeline` 0.2.0-rc.1 instead:** follow its isolated installation guide for both archives. Select its generated Silent pair instead of this standalone script. Start Clock manually. Timeline observes only; Clock owns transport commands. Combined testing was silent only. Earlier listening covered standalone Timeline only. Phase 6 timing remained inconclusive (accepted with limitations); Phase 7 saw late nondefault packets. No live clearance.
+**With optional [Timeline 0.2.0-rc.1](https://github.com/kasparsj/pulsar-tidal-timeline/blob/v0.2.0-rc.1/docs/installation.md):** follow its isolated installation guide for both archives. Select its generated Silent pair instead of this standalone script. Start Clock manually. Timeline observes only; Clock owns transport commands. Combined testing was silent only. Earlier listening covered standalone Timeline only. Phase 6 timing remained inconclusive; R1's standalone Timeline check saw 6/17 late packets at seven beats per cycle and 0.32 s latency. No live clearance.
 
 **Upgrade or remove:** Stop Clock, quit the test interpreter, restore both standalone paths (for Timeline use its Restore Boot and Remove Setup), then quit the isolated editor. Move the package outside `packages`. For upgrade, extract into a fresh directory and repeat setup. Keep the previous copy for rollback. Discard only the dedicated profile after verifying restoration.
 

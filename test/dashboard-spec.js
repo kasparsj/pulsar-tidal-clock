@@ -76,6 +76,35 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     workspace?.remove();
   });
 
+  it('keeps service requests behind the same Link confirmation and stops delivery on disposal', () => {
+    const api = clock.provideClock();
+    const seen = [];
+    const subscription = api.subscribe(value => seen.push(value));
+    const initial = api.snapshot();
+    expect(seen).toEqual([initial]);
+    expect(Object.isFrozen(initial.ack)).toBe(true);
+    update({ link: true });
+    expect(() => api.request(initial, 'reset')).toThrow();
+    clock.setPanelVisible(false);
+    expect(api.request(api.snapshot(), 'reset')).toBe('confirmation');
+    expect(clock.panel.isVisible()).toBe(true);
+    expect(writes.length).toBe(0);
+    update({ link: false });
+    clock.confirmButton.click();
+    expect(writes.length).toBe(0);
+    update({ link: true });
+    expect(api.request(api.snapshot(), 'seek', 9.5)).toBe('confirmation');
+    clock.confirmButton.click();
+    expect(writes.length).toBe(1);
+    expect(writes[0].value).toBe(9.5);
+    subscription.dispose();
+    const count = seen.length;
+    ack(writes[0].id, 'applied', 'OK');
+    expect(seen.length).toBe(count);
+    clock.stop();
+    expect(api.snapshot()).toBe(null);
+  });
+
   it('logs command progress and outcomes once without displaying status messages', () => {
     const observed = 'Observed requested Tidal position or tempo';
     clock.editButtons.cycle.click();

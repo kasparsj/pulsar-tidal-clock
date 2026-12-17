@@ -10,6 +10,7 @@ import qualified Data.ByteString.Char8 as PulsarBytes
 import qualified Data.Char as PulsarChar
 import qualified Data.IORef as PulsarRef
 import qualified Data.List as PulsarList
+import qualified Data.Maybe as PulsarMaybe
 import qualified Data.Time.Clock.POSIX as PulsarTime
 import qualified GHC.Clock as PulsarMonotonic
 import qualified Sound.Tidal.Clock as PulsarClock
@@ -27,6 +28,9 @@ import qualified System.Posix.Signals as PulsarSignals
 import qualified System.Posix.User as PulsarUser
 import qualified System.Timeout as PulsarTimeout
 import qualified Text.Read as PulsarRead
+
+let pulsarWitness _ = return "-" :: IO String
+:cmd fmap (\v -> if v == Just "1" then "let pulsarWitness = tidalStreamWitnessV1" else "") (PulsarEnv.lookupEnv "TIDAL_STREAM_WITNESS")
 
 :{
 let pulsarMillis :: IO Integer
@@ -117,6 +121,7 @@ let pulsarMillis :: IO Integer
             _ -> Nothing
         _ -> Nothing
       _ -> Nothing
+    pulsarCommand :: String -> Double -> Maybe (String, Double)
     pulsarCommand action value = case action of
       "bpm" | pulsarFinite value && value >= 20 && value <= 999 -> Just ("bpm", value)
       "seek" | pulsarFinite value && value >= 0 && value <= 1000000000 -> Just ("seek", value)
@@ -153,10 +158,11 @@ let pulsarMillis :: IO Integer
             (id,status,msg) <- PulsarRef.readIORef ack
             (revision,value) <- PulsarRef.readIORef lengthEdit
             (sectionRevision,sizes) <- PulsarRef.readIORef sectionEdit
-            (c,bpm) <- sample
             now <- pulsarMillis
+            proof <- pulsarWitness stream
+            (c,bpm) <- sample
             ok <- controllable
-            pulsarAtomic dir "state" (unlines ["3",name,show (seq :: Integer),show now,show c,show bpm,show (realToFrac (cBeatsPerCycle cfg) :: Double),if cEnableLink cfg then "1" else "0",if ok then "online" else "conflict",id,status,msg,show revision,value,show sectionRevision,sizes])
+            pulsarAtomic dir "state" (unlines ["4",name,show (seq :: Integer),show now,show c,show bpm,show (realToFrac (cBeatsPerCycle cfg) :: Double),if cEnableLink cfg then "1" else "0",if ok then "online" else "conflict",id,status,msg,show revision,value,show sectionRevision,sizes,proof])
             PulsarRef.writeIORef published (seq,now,(id,status,msg))
             PulsarThread.threadDelay 250000
             heartbeat (seq+1)
@@ -183,14 +189,15 @@ let pulsarMillis :: IO Integer
                 "seek" | reached -> return distinct
                 "hush" -> return True
                 _ -> PulsarThread.threadDelay 50000 >> confirm action value (before,beforeBPM,beforeAt)
-          dispatchAllowed deadline = do
+          dispatchAllowed deadline expected = do
             ok <- controllable
+            proof <- pulsarWitness stream
             now <- pulsarMillis
-            return (ok && now < deadline)
+            return (ok && now < deadline && maybe True (== proof) expected)
           expired = Left "Command expired or ownership changed before dispatch"
-          dispatch deadline action value = case action of
+          dispatch deadline expected action value = case action of
             "hush" -> do
-              allowed <- dispatchAllowed deadline
+              allowed <- dispatchAllowed deadline expected
               if not allowed then return expired else PulsarException.mask_ $ do
                 -- Same update as Tidal 1.10.1 streamHush, without waiting for a busy registry.
                 -- Keep filesystem checks outside the rendering thread's pattern lock.
@@ -202,7 +209,7 @@ let pulsarMillis :: IO Integer
                     PulsarThread.putMVar (sPMapMV stream) updated `PulsarException.onException` PulsarThread.putMVar (sPMapMV stream) patterns
                     return (Right ())
             _ -> do
-              allowed <- dispatchAllowed deadline
+              allowed <- dispatchAllowed deadline expected
               if not allowed then return expired else PulsarSTM.atomically $ do
                 -- Atomic nonwaiting variant of tidal-link 1.2.0 setClock/setBPM.
                 let slot = PulsarClock.rAction (sClockRef stream)
@@ -211,7 +218,7 @@ let pulsarMillis :: IO Integer
                 case current of
                   PulsarClock.NoAction -> PulsarSTM.writeTVar slot desired >> return (Right ())
                   _ -> return (Left "Tidal scheduler action slot is busy; command rejected")
-          run id deadline action value = do
+          run id deadline expected action value = do
             ok <- controllable
             now <- pulsarMillis
             (_,sampledAt,_) <- PulsarRef.readIORef published
@@ -220,7 +227,7 @@ let pulsarMillis :: IO Integer
               queued <- PulsarTimeout.timeout (fromInteger ((deadline-now)*1000)) $ do
                 (before,beforeBPM) <- sample
                 beforeAt <- PulsarMonotonic.getMonotonicTimeNSec
-                submitted <- dispatch deadline action value
+                submitted <- dispatch deadline expected action value
                 return ((\() -> (before,beforeBPM,beforeAt)) <$> submitted)
               case queued of
                 Nothing -> return (id,"uncertain","Command dispatch timed out; no automatic retry")
@@ -237,7 +244,7 @@ let pulsarMillis :: IO Integer
                     Just True -> return (id,"applied",if action == "hush" then "Hush applied; sounding tails may continue" else "Observed requested Tidal position or tempo")
                     _ -> return (id,"uncertain","Tidal result not confirmed; no automatic retry")
           handle fields = case fields of
-            ["1", session, id, basis, expiry, action, raw] | pulsarValidToken id -> do
+            version:session:id:basis:expiry:action:raw:extra | pulsarValidToken id && ((version == "1" && null extra) || (version == "2" && length extra == 1)) -> do
               now <- pulsarMillis
               seen <- PulsarRef.readIORef recent
               (latest,sampledAt,_) <- PulsarRef.readIORef published
@@ -247,7 +254,7 @@ let pulsarMillis :: IO Integer
                   Just (cmd,n) -> do
                     PulsarRef.writeIORef recent (take 256 (id:seen))
                     PulsarRef.writeIORef lastAccepted seq
-                    Just <$> run id deadline cmd n
+                    Just <$> run id deadline (PulsarMaybe.listToMaybe extra) cmd n
                   Nothing -> return (Just (id,"rejected","Unsupported command or value"))
                 _ -> return (Just (id,"rejected","Invalid, expired, duplicate or wrong-session request"))
             _ -> return Nothing
@@ -264,7 +271,7 @@ let pulsarMillis :: IO Integer
             case next of
               Nothing -> return ()
               Just fields -> do
-                result <- pulsarCatchSync (handle fields) (\e -> case fields of {"1":_:id:_ | pulsarValidToken id -> return (Just (id,"uncertain","Tidal command failed; no automatic retry: " ++ pulsarMessage e)); _ -> return Nothing})
+                result <- pulsarCatchSync (handle fields) (\e -> case fields of {_:_:id:_ | pulsarValidToken id -> return (Just (id,"uncertain","Tidal command failed; no automatic retry: " ++ pulsarMessage e)); _ -> return Nothing})
                 -- Release the completed request before exposing its terminal ack.
                 -- Wait for that ack to be published before processing another request.
                 pulsarRemove request

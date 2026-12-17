@@ -112,6 +112,9 @@ test('seeks reject rate, Link or pass changes at the final read without publishi
   assert.throws(() => bridge.send({ ...shown, cycle: 159.99 }, 'seek', 30, { passSpan: 160 }), /context changed/);
   assert.equal(fs.existsSync(request), false);
   bridge.read = () => ({ ...shown, sequence: 2, cycle: 12 });
+  const publisher = `p-${process.pid}-${token()}`;
+  assert.throws(() => bridge.send({ ...shown, publisher }, 'reset', undefined, { publisher }), /context changed/);
+  assert.equal(fs.existsSync(request), false);
   bridge.send(shown, 'seek', 30, { requireSameRate: true });
   assert.match(fs.readFileSync(request, 'utf8'), / seek 30\n$/);
 });
@@ -126,6 +129,9 @@ test('state parser rejects stale, malformed, non-finite and partial snapshots', 
   const v2 = '2' + valid.slice(1);
   assert.deepEqual(parseState(v2 + '1\n200\n', session, now).lengthEdit, { revision: 1, value: '200' });
   const v3 = '3' + valid.slice(1) + '1\n200\n';
+  const v4 = '4' + v3.slice(1) + '0\n\n';
+  assert.throws(() => parseState(v4 + `p-${process.pid+1}-${token()}\n`, session, now));
+  assert.throws(() => parseState(v4 + 'bad\n', session, now));
   for (const suffix of ['', '0\n8\n', '1\n\n', '-1\n8\n', '1\n8\nextra\n']) {
     assert.throws(() => parseState(v3 + suffix, session, now));
   }
@@ -238,6 +244,15 @@ test('real command consumer blocks expired, duplicate, malformed and stale-sessi
   inject(root,s,wrong,'bpm',55,Date.now()+1500,s.sequence,`p-${process.pid}-${token()}`);
   assert.equal((await awaitAck(f,wrong)).ack.status,'rejected');
   await until(() => !fs.existsSync(request));
+  const stalePublisher = token();
+  s = f.bridge.read();
+  fs.writeFileSync(request,
+    `2 ${s.session} ${stalePublisher} ${s.sequence} ${Date.now()+1500} bpm 55 p-${f.child.pid}-${token()}\n`,
+    { flag: 'wx', mode: 0o600 });
+  const blocked = await awaitAck(f,stalePublisher);
+  assert.equal(blocked.ack.status,'rejected');
+  assert.match(blocked.ack.message,/ownership changed before dispatch/);
+  assert.notEqual(blocked.bpm,55);
   s = f.bridge.read();
   const valid = f.bridge.send(s,'bpm',128);
   assert.equal((await awaitAck(f,valid)).ack.status,'applied');

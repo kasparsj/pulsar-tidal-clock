@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "description": "Live TidalCycles performance clock with editable position, tempo and set length",
   "main": "./lib/main",
+  "providedServices": {
+    "pulsar-tidal-clock": {"versions": {"1.0.0": "provideClock"}}
+  },
   "engines": {
     "atom": ">=1.0.0"
   },

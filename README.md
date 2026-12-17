@@ -35,7 +35,9 @@ Select BPM, Cycle, Movement, Section, Bar in section or Set position to edit. En
 - **Reset cycle** requests cycle zero. Patterns continue on the new clock position.
 - **Hush** replaces active Tidal patterns with silence. It does not reset the clock, and already scheduled events or sounding tails may continue. To resume musical patterns, evaluate them again. The existing TidalCycles hush command is still available for urgent use during a pending dashboard request.
 
-When Link was enabled in the stream's configuration, tempo, seek and reset require explicit confirmation. They may change peer tempo or phase. The Link label reports startup configuration; manual runtime changes to Link enablement are not observable through this bridge. Link peer behavior and sound tails have to be checked in your own rehearsal setup.
+The progress bar uses color for movements, thin dividers for sections and dimmer colors for the part ahead. Click to jump directly to the cycle at that point in the current pass. Arrow keys move one cycle, and Home and End select the first and last cycles. **The bar seeks without confirmation, even with Link enabled, and can affect peer timing.**
+
+When Link was enabled in the stream's configuration, tempo, other seeks and reset require explicit confirmation. They may change peer tempo or phase. The Link label reports startup configuration; manual runtime changes to Link enablement are not observable through this bridge. Link peer behavior and sound tails have to be checked in your own rehearsal setup.
 
 ## Arrangement settings
 

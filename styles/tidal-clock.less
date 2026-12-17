@@ -72,8 +72,51 @@
 .tidal-clock-value-row { display: flex; align-items: baseline; gap: 4px; }
 .tidal-clock-value { color: @text-color-highlight; font-size: 21px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .tidal-clock-suffix { color: @text-color; font-size: 12px; font-variant-numeric: tabular-nums; }
-.tidal-clock-rail { border-radius: 2px; height: 4px; background: @background-color-highlight; overflow: hidden; margin-top: 3px; }
-.tidal-clock-progress { background: @text-color-success; height: 100%; width: 0%; }
+.tidal-clock-timeline { position: relative; }
+.tidal-clock-section-preview {
+  position: absolute;
+  bottom: 100%;
+  width: 9em;
+  font-size: 12px;
+  text-align: center;
+  pointer-events: none;
+  padding: 2px 0;
+  background: @tool-panel-background-color;
+  color: @text-color-highlight;
+  border: 1px solid @tool-panel-border-color;
+  border-radius: @component-border-radius;
+}
+.tidal-clock-rail {
+  height: 18px;
+  overflow: hidden;
+  background-image:
+    linear-gradient(to left, @tool-panel-background-color 1px, transparent 1px),
+    linear-gradient(to right,
+      #51d6b0 0% 16.6667%, #62b9ff 16.6667% 33.3333%, #ac92ff 33.3333% 50%,
+      #ed86b9 50% 66.6667%, #ff996c 66.6667% 83.3333%, #ebcd62 83.3333% 100%
+    );
+  background-position: left center;
+  background-repeat: repeat-x;
+  cursor: pointer;
+  user-select: none;
+}
+.tidal-clock-rail[aria-disabled="true"] { cursor: default; opacity: 0.55; }
+.tidal-clock-rail:focus-visible { outline: 2px solid @text-color-info; }
+.tidal-clock-progress {
+  height: 100%;
+  width: 0%;
+  position: relative;
+  &::after {
+    content: "";
+    position: absolute;
+    left: 100%;
+    width: 100vw;
+    height: 100%;
+    background: fade(@tool-panel-background-color, 68%);
+    border-left: 2px solid @text-color-highlight;
+  }
+  pointer-events: none;
+}
 
 .tidal-clock-transport {
   display: flex;

@@ -127,6 +127,55 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     expect(document.activeElement).toBe(clock.editButtons.cycle);
   });
 
+  it('previews the section within each movement without seeking', () => {
+    spyOn(clock.rail, 'getBoundingClientRect').andReturn({ left: 100, width: 600 });
+    const hover = clientX => clock.rail.dispatchEvent(new MouseEvent('mousemove', { clientX }));
+    for (const [x, section] of [[100, 1], [199, 10], [200, 1], [700, 10]]) {
+      hover(x);
+      expect(clock.sectionPreview.hidden).toBe(false);
+      expect(clock.sectionPreview.textContent).toBe('Section ' + section);
+    }
+    clock.rail.dispatchEvent(new MouseEvent('mouseleave'));
+    expect(clock.sectionPreview.hidden).toBe(true);
+    expect(writes.length).toBe(0);
+  });
+
+  it('seeks directly within the current pass with Link enabled and blocks duplicate clicks', () => {
+    update({ link: true, cycle: 1100 });
+    spyOn(clock.rail, 'getBoundingClientRect').andReturn({ left: 100, width: 800 });
+    const click = clientX => clock.rail.dispatchEvent(new MouseEvent('click', { clientX }));
+    click(300);
+    expect(clock.confirmBox.hidden).toBe(true);
+    expect(writes[0].action).toBe('seek');
+    expect(writes[0].value).toBe(1200);
+    click(500);
+    expect(writes.length).toBe(1);
+    ack(writes[0].id, 'applied', 'Seek observed');
+    click(900);
+    expect(writes[1].value).toBe(1919);
+    ack(writes[1].id, 'applied', 'Seek observed');
+    click(100);
+    expect(writes[2].value).toBe(960);
+  });
+
+  it('supports keyboard seeking and ignores edits, session changes and offline clicks', () => {
+    update({ link: true });
+    const right = () => clock.rail.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+    clock.editButtons.bpm.click();
+    right();
+    expect(writes.length).toBe(0);
+    clock.closeEditor(false);
+    snapshot = { ...snapshot, session: 'fixture-b' };
+    right();
+    expect(writes.length).toBe(0);
+    right();
+    expect(writes[0].value).toBe(173);
+    update({ status: 'offline' });
+    clock.rail.dispatchEvent(new MouseEvent('click', { clientX: 200 }));
+    expect(writes.length).toBe(1);
+    expect(clock.rail.getAttribute('aria-disabled')).toBe('true');
+  });
+
   it('requires confirmation for Link seek and reset, separates hush and handles session loss', () => {
     update({ link: true });
     clock.navigation[2].click();
@@ -323,6 +372,13 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
         fs.mkdirSync(evidence, { recursive: true });
         const rect = root.getBoundingClientRect();
         expect(document.elementFromPoint(rect.x + 8, rect.y + 8)).toBe(root);
+        const bar = clock.rail.getBoundingClientRect();
+        clock.rail.dispatchEvent(new MouseEvent('mousemove', { clientX: Math.floor(bar.right - 2) }));
+        await new Promise(resolve => require('timers').setTimeout(resolve, 100));
+        expect(clock.sectionPreview.hidden).toBe(false);
+        const label = clock.sectionPreview.getBoundingClientRect();
+        expect(label.right).toBeLessThan(bar.right + 1);
+        expect(label.bottom).toBeLessThan(bar.top + 1);
         const image = await win.webContents.capturePage({ x: Math.floor(rect.left), y: Math.floor(rect.top), width: Math.floor(rect.width), height: Math.floor(rect.height) });
         expect(image.isEmpty()).toBe(false);
         fs.writeFileSync(path.join(evidence, `dashboard-${width}.png`), image.toPNG());

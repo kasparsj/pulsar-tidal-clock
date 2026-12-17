@@ -27,22 +27,27 @@ After replacing the old clock package, remove any old `:script …/clock.tidal` 
 
 ## Set length and progress
 
-Click the gear beside **Position (cycle)** and enter a set length and **Cycles per section**. Choose **Apply settings** to save them in Pulsar. The defaults are `05:00` (five minutes) and eight cycles per section. Section size accepts whole numbers from 1 to 1,000,000.
+Click the gear beside **Position (cycle)** to edit **Set length**, **Cycles per section** and **At set end**. Choose **Apply settings** to save them in Pulsar. The defaults are `05:00` (five minutes), eight cycles per section and **Passes**. Section size accepts whole numbers from 1 to 1,000,000.
 
-Both set lengths define an **end cycle measured from zero**:
+Both length formats define a fixed **span in cycles**, starting at cycle zero:
 
 - **Duration** (`05:00`): the clock converts seconds × BPM ÷ (60 × beats per cycle) once, using the sample when you apply a changed length or the first online sample if saved offline. Fractional cycles count. At 128 BPM and four beats per cycle, five minutes ends at cycle 160, even if you attach at cycle 70.
-- **Cycles** (`200`): enter the end cycle directly as a positive whole number. Either kind of target must resolve to more than zero and at most 1,000,000,000 cycles.
+- **Cycles** (`200`): enter the span directly as a positive whole number. Either length must resolve to more than zero and at most 1,000,000,000 cycles.
 
-The gear opens **Set length**. Hover over **Position (time)** to see the saved setting. Changing BPM or meter moves neither the endpoint nor the section marks. A new session or an acknowledged **Reset cycle** converts a saved duration again at the new rate. Saving the same length or changing only section size keeps the existing target.
+Hover over **Position (time)** to see the saved setting. Changing BPM or meter moves neither the boundaries nor the section marks. A new session or an acknowledged **Reset cycle** converts a saved duration again at the new rate. Saving the same length or changing only section size or end behavior keeps the existing span.
 
-**Position (time)** shows current / total musical time at the current BPM and meter. **Position (cycle)** shows the absolute cycle / fixed end cycle. The status bar estimates time left at the current rate. Beyond the target, **Overtime** counts up and the bar stays full. Seek back inside the set to restore the countdown. Crossing the end does not stop playback.
+**At set end** controls what the dashboard shows as Tidal keeps playing:
+
+- **Passes** (default): the pass number beside the gear advances at each boundary. Musical time, the progress bar, the countdown, Bar and Section start over. With a 160-cycle span, cycle 160 starts pass 2 and cycle 320 starts pass 3. Seeking backward also updates the pass. The clock never loops or resets the stream at a boundary.
+- **Overtime**: the bar stays full after the first span and the status bar counts up from the end. Seek back inside the set to restore the countdown.
+
+**Position (time)** shows current / total musical time at the current BPM and meter. **Position (cycle)** shows the absolute Tidal cycle / span, so it can read `168 / 160` eight cycles into pass 2. The Pulsar setting `pulsar-tidal-clock.endBehavior` accepts `passes` or `overtime`.
 
 Hover over the status-bar clock to see the separate **Elapsed** stopwatch. It starts at the first online sample and includes hidden time and same-session connection gaps. Seeks (even to zero), Hush, settings and tempo edits leave it running. A matching successful Reset acknowledgement restarts it. Stopping and starting the clock or attaching to a new session starts a new stopwatch.
 
 For example, set `05:00` at 120 BPM and four beats per cycle. After two minutes, seek from cycle 60 to 30. Position returns to `01:00`, the status bar shows `04:00` left, the stopwatch stays at `02:00`, and both bar indicators move to 20% of the 150-cycle set.
 
-**Hover anywhere on the bar** to preview a section and cycle. Click to seek to that whole cycle. The rightmost pixel and End select the exact endpoint, including a fractional cycle. With the bar focused, use the arrow keys to step between cycle marks or Home to seek to zero.
+**Hover anywhere on the bar** to preview a section and absolute Tidal cycle. Click to seek to the previewed position. With the bar focused, use the arrow keys to step between cycle marks or Home to seek to the start of the current pass. End and the rightmost pixel seek to the exact start of the next pass, even at a fractional cycle. In Overtime, Home and End select cycle zero and the original set endpoint.
 
 The **white playhead and the edge of the bright fill** show the same musical position in both modes. They move together when you seek. Between samples, the clock estimates motion from Tidal’s tempo and meter for up to 600 ms from the sample timestamp, then holds. Cycle, Beat, Section, accessible slider values and commands use measured samples, so the numbers can briefly trail the line. A seek moves the line when Tidal reports the change.
 
@@ -58,8 +63,8 @@ Select **BPM** or either **Position** readout to edit its current value. Enter t
 
 - **BPM** accepts a number from 20 to 999 and changes Tidal's live tempo.
 - **Position (cycle)** accepts an absolute cycle from 0 to 1,000,000,000, including fractional cycles. Use it to seek in either mode.
-- **Position (time)** accepts `MM:SS` from cycle zero in either mode. For example, `01:01` at 120 BPM and four beats per cycle seeks to cycle 30.5. You can seek into overtime within the same cycle limits. If BPM or meter changes during editing or confirmation, review the new rate and apply again.
-- **Previous section** and **Next section**, the chevrons beside Section, seek to the beginning of the adjacent section in either mode. Previous is disabled in section 1. Next is disabled when the adjacent section would start at or beyond the set target. In overtime, Previous still steps back one section.
+- **Position (time)** accepts `MM:SS`. In Passes, `00:00` means the start of this pass and the time must be strictly less than the pass duration. For example, at 120 BPM and four beats per cycle, `01:01` seeks 30.5 cycles into this pass. Use End to reach the next boundary. In Overtime, time starts at cycle zero and can extend past the set length within the same cycle limits. If the pass, BPM or meter changes during editing or confirmation, review the new target and apply again.
+- **Previous section** and **Next section**, the chevrons beside Section, seek to the beginning of the adjacent section. They stay within the current pass: Previous is disabled in section 1 and Next in the last section, even if it is short. In Overtime, Next cannot jump past or to the set endpoint, but Previous still steps back one section from overtime.
 - **Reset cycle** requests cycle zero and restarts the elapsed timer once the dashboard receives the matching successful acknowledgement. Patterns continue on the new clock position. Ordinary seeks to cycle zero, including via the progress bar, leave the elapsed timer running. If Reset is rejected or its outcome is uncertain, the existing timer continues.
 - **Hush** replaces active Tidal patterns with silence. Already scheduled events or sounding tails may continue. To resume musical patterns, evaluate them again. The existing TidalCycles hush command is still available for urgent use during a pending dashboard request.
 
@@ -93,7 +98,7 @@ pulsar --test spec
 pulsar --test test/dashboard-spec.js
 ```
 
-The `spec` integration test boots a silent stream with no OSC targets or Link synchronization, uses a disposable IPC directory, and launches GHCi with `-ignore-dot-ghci`. It checks both set length modes, configurable section sizes, live tempo, Position and section seeks, Reset cycle and Hush acknowledgements, manual Start and Stop, and teardown when GHCi exits. The separate dashboard renderer fixture uses a simulated bridge to exercise timing, settings, controls, recovery and responsive layout. Both use the Pulsar spec runner's disposable configuration. Check live playback, SuperDirt sound tails and Link peer timing separately in your rehearsal setup.
+The `spec` integration test boots a silent stream with no OSC targets or Link synchronization, uses a disposable IPC directory, and launches GHCi with `-ignore-dot-ghci`. It checks the default Passes behavior on a one-second span, switches to Overtime and checks both length formats, configurable section sizes, live tempo, Position and section seeks, Reset cycle and Hush acknowledgements, manual Start and Stop, and teardown when GHCi exits. The separate dashboard renderer fixture uses a simulated bridge to exercise timing, settings, controls, recovery and responsive layout. Both use the Pulsar spec runner's disposable configuration. Check live playback, SuperDirt sound tails and Link peer timing separately in your rehearsal setup.
 
 ### Measure renderer timing
 
@@ -132,6 +137,6 @@ This recipe assumes Pulsar is installed in Applications and TidalCycles in the d
 1. Boot the silent rehearsal stream and wait five seconds before starting the clock. Position should reflect the running stream while Elapsed starts at zero. Check that the white line and bright edge move together.
 2. With four beats per cycle, set 120 BPM, choose `05:00`, then use **Reset cycle**. Around two minutes in, enter `01:00` in Position (time). Check for cycle 30, about four minutes remaining, two minutes elapsed and 20% fill. Allow for the stream advancing during acknowledgement.
 3. Try a Position (cycle) edit, timeline click and both section arrows. Change BPM and check that the time estimates change but the colored grid stays fixed. Hide and reopen the dashboard. Seek to `00:00` and verify Elapsed keeps running.
-4. Enter `17` cycles with eight cycles per section. Check the short final section and disabled Next in section 3. Seek past the end, then back. Check Hush separately and verify only an acknowledged Reset restarts Elapsed. Stop the clock, then quit the rehearsal stream and Pulsar window.
+4. Enter `17` cycles with eight cycles per section. Seek to cycle 16 and check the short final section and disabled Next in section 3. At cycle 17, check that pass 2 starts in section 1. Switch **At set end** to **Overtime** and check that the bar fills. Seek back inside the set. Check Hush separately and verify only an acknowledged Reset restarts Elapsed. Stop the clock, then quit the rehearsal stream and Pulsar window.
 
 For audible rehearsal, use your performance boot configuration in an isolated audio environment. Listen through the target and into overtime. Note audible skips and visual stalls separately, with their times. Silent tests cannot establish audio continuity, device latency or peer sync. Test Link only with the other players’ agreement.

@@ -91,7 +91,7 @@ function inject(root, s, id, action, value, deadline, seq = s.sequence, session 
   fs.writeFileSync(file, `1 ${session} ${id} ${seq} ${deadline} ${action} ${value}\n`, { flag: 'wx', mode: 0o600 });
 }
 
-test('a time seek rejects rate or Link changes at the final read without publishing', t => {
+test('seeks reject rate, Link or pass changes at the final read without publishing', t => {
   const { root } = fixture(t);
   const bridge = new Bridge(root);
   const session = `p-${process.pid}-${token()}`;
@@ -108,6 +108,9 @@ test('a time seek rejects rate or Link changes at the final read without publish
     assert.equal(reads, 1);
     assert.equal(fs.existsSync(request), false);
   }
+  bridge.read = () => ({ ...shown, sequence: 2, cycle: 160 });
+  assert.throws(() => bridge.send({ ...shown, cycle: 159.99 }, 'seek', 30, { passSpan: 160 }), /context changed/);
+  assert.equal(fs.existsSync(request), false);
   bridge.read = () => ({ ...shown, sequence: 2, cycle: 12 });
   bridge.send(shown, 'seek', 30, { requireSameRate: true });
   assert.match(fs.readFileSync(request, 'utf8'), / seek 30\n$/);

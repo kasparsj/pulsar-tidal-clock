@@ -26,7 +26,7 @@
 }
 .tidal-clock-panel [hidden] { display: none !important; }
 .tidal-clock-panel button:focus-visible, .tidal-clock-panel input:focus-visible,
-.tidal-clock-toggle:focus-visible {
+.tidal-clock-panel select:focus-visible, .tidal-clock-toggle:focus-visible {
   outline: 2px solid @text-color-info;
   outline-offset: 2px;
 }
@@ -50,6 +50,8 @@
   gap: 6px 16px;
 }
 .tidal-clock-values { display: flex; flex-wrap: wrap; align-items: stretch; gap: 4px 8px; }
+.tidal-clock-set-controls { display: flex; align-items: center; gap: 4px; }
+.tidal-clock-pass { white-space: nowrap; font-size: 12px; font-variant-numeric: tabular-nums; }
 .tidal-clock-transport {
   display: grid;
   grid-template-columns: repeat(3, auto);
@@ -60,7 +62,7 @@
   .tidal-clock-metrics { grid-template-columns: repeat(3, 1fr) auto; gap: 6px 10px; }
   .tidal-clock-values { display: contents; }
   .tidal-clock-transport { grid-area: 1 / 4; }
-  .tidal-clock-settings-button { grid-area: 2 / 4; justify-self: end; }
+  .tidal-clock-set-controls { grid-area: 2 / 4; justify-self: end; }
   .tidal-clock-stepper { justify-self: start; align-self: stretch; }
 }
 @container (max-width: 530px) {

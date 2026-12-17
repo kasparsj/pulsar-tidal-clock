@@ -117,12 +117,33 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
       expect(clock.rail.getAttribute('role')).toBe('slider');
       expect(clock.lengthInput.value).toBe('05:00');
       expect(clock.sectionInput.value).toBe('8');
+      expect(clock.behaviorInput.value).toBe('passes');
       expectSection(8);
       expect(clock.toggle.title).toBe('Elapsed: 00:00');
       origin = clock.startedAt;
       setLength('00:01');
     });
     waitsFor(() => clock.snapshot.sequence > firstSequence, 'second live update', 3000);
+    waitsFor(() => clock.livePosition?.pass > 1, 'real timed set enters another pass', 5000);
+    runs(() => {
+      const { pass, current, seconds, progress, remainingSeconds, overtimeSeconds } = clock.livePosition;
+      expect(clock.passLabel.textContent).toContain(String(pass));
+      expect(current).toBeLessThan(clock.snapshot.cycle);
+      expect(seconds).toBeLessThan(1);
+      expect(progress).toBeLessThan(1);
+      expect(remainingSeconds).toBeGreaterThan(0);
+      expect(overtimeSeconds).toBe(0);
+      expect(clock.startedAt).toBe(origin);
+      expect(clock.pending).toBe(null);
+
+      const gear = clock.panel.getItem().querySelector('.tidal-clock-settings-button');
+      if (gear.getAttribute('aria-expanded') !== 'true') gear.click();
+      clock.behaviorInput.value = 'overtime';
+      clock.behaviorInput.dispatchEvent(new Event('change'));
+      clock.applySettings();
+      expect(atom.config.get('pulsar-tidal-clock.endBehavior')).toBe('overtime');
+      gear.click();
+    });
     waitsFor(() => clock.livePosition?.seconds > 1, 'real timed set reaches overtime', 5000);
     runs(() => {
       expect(clock.livePosition.progress).toBe(1);
@@ -258,6 +279,7 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
       expect(clock.toggle.title).toBe('Elapsed: 00:00');
       expect(clock.lengthInput.value).toBe('05:00');
       expect(clock.sectionInput.value).toBe('16');
+      expect(clock.behaviorInput.value).toBe('overtime');
       expectSection(16);
       repl.ghci.writeLine(':quit');
     });

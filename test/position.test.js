@@ -61,18 +61,50 @@ test('cycle mode uses absolute fractional cycle and current tempo for time estim
   assert.equal(position(-0.2, config('200'), 200).progress, 0);
 });
 
+test('passes wrap both lengths from absolute cycles, including backward seeks', () => {
+  for (const sample of [config('05:00'), config('160')]) {
+    const span = railSpan(sample);
+    for (const [cycle, pass, current] of [[-1, 1, 0], [160, 2, 0], [168, 2, 8], [320, 3, 0], [159, 1, 159]]) {
+      const p = position(cycle, sample, span);
+      assert.equal(p.pass, pass);
+      assert.equal(p.current, current);
+      assert.equal(p.progress, current / span);
+      assert.equal(p.remainingSeconds, 300 - current * 1.875);
+      assert.equal(p.overtimeSeconds, 0);
+    }
+  }
+});
+
+test('fractional passes keep exact boundaries and limit musical seeks', () => {
+  const rate = config('00:01');
+  const span = railSpan(rate);
+  const p = position(8, rate, span);
+  assert.equal(p.pass, 16);
+  assert.equal(p.current, 0);
+  assert.equal(seekTarget('00:00', rate, p), 8);
+  assert.throws(() => seekTarget('00:01', rate, p));
+  assert.throws(() => seekTarget('00:02', rate, position(MAX_CYCLE, rate, 10)));
+});
+
+test('decimal tempo cannot round a time seek into the next pass', () => {
+  const rate = config('29', 139.2);
+  const p = position(58, rate, 29);
+  assert.throws(() => seekTarget('00:50', rate, p), /inside/);
+  assert.ok(seekTarget('00:49', rate, p) < 87);
+});
+
 test('both modes saturate at the target, continue into overtime and allow moving back', () => {
   for (const [setting, at] of [['05:00', 160], ['200', 200]]) {
     const c = config(setting);
     assert.equal(railSpan(c), at);
-    const before = position(at - 0.1, c, at);
+    const before = position(at - 0.1, c, at, 'overtime');
     assert.ok(before.progress < 1);
     assert.ok(before.remainingSeconds > 0);
-    const exact = position(at, c, at);
+    const exact = position(at, c, at, 'overtime');
     assert.equal(exact.progress, 1);
     assert.equal(exact.remainingSeconds, 0);
     assert.equal(exact.overtimeSeconds, 0);
-    const after = position(at * 2, c, at);
+    const after = position(at * 2, c, at, 'overtime');
     assert.equal(after.progress, 1);
     assert.equal(after.remainingSeconds, 0);
     assert.equal(after.overtimeSeconds, exact.totalSeconds);

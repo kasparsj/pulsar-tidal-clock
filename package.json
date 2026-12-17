@@ -18,7 +18,14 @@
       "type": "string",
       "default": "05:00",
       "title": "Set length",
-      "description": "Enter MM:SS to fix the end cycle at the current tempo and meter, or enter a whole number of cycles."
+      "description": "Enter MM:SS to fix the span at the current tempo and meter, or enter a whole number of cycles."
+    },
+    "endBehavior": {
+      "type": "string",
+      "default": "passes",
+      "enum": ["passes", "overtime"],
+      "title": "At set end",
+      "description": "Loop the display in passes or count overtime. Tidal keeps playing."
     },
     "cyclesPerSection": {
       "type": "integer",
@@ -26,7 +33,7 @@
       "minimum": 1,
       "maximum": 1000000,
       "title": "Cycles per section",
-      "description": "Number of absolute Tidal cycles in each colored section."
+      "description": "Number of cycles in each colored section."
     }
   },
   "repository": "https://github.com/kasparsj/pulsar-tidal-clock.git"

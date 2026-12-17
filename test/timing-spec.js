@@ -92,6 +92,7 @@ describe('Opt-in actual renderer timing', () => {
       throw new Error('Timing test requires a disposable Pulsar configuration');
     }
     atom.config.set('pulsar-tidal-clock.setLength', target);
+    if (transitions) atom.config.set('pulsar-tidal-clock.endBehavior', 'overtime');
     atom.config.set('pulsar-tidal-clock.cyclesPerSection', 8);
     fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'tidal-clock-timing-'));
     if (source === 'silent') {

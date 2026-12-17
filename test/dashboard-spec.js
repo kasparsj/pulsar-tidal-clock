@@ -1628,5 +1628,12 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     expect(clock.behaviorInput.getBoundingClientRect().right).toBeLessThan(root.getBoundingClientRect().right + 1);
     expect(root.scrollWidth).toBeLessThan(root.clientWidth + 2);
     await capture('dashboard-620-settings');
+    if (evidence) {
+      win.setSize(930, 720);
+      workspace.style.width = '900px';
+      setLength('64');
+      update({ cycle: 20, sectionEdit: { revision: 1, value: '8 16 8 32' } });
+      await capture('variable-sections');
+    }
   });
 });

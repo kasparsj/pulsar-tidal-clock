@@ -41,7 +41,13 @@ setCyclesPerSection "8 16 8 32"   -- repeat these four sizes
 
 Use quotes for both `setLength` formats. The clock saves length and section edits independently in Pulsar on its next update. You can edit either again from the gear or your file. If you just changed `setcps`, wait for the new BPM to appear before setting a duration.
 
-In **Cycles per section**, enter `8` or a space-separated list like `8 16 8 32` without quotes. That list starts sections at cycles 0, 8, 24, 32, 64, … so cycle 20 shows section 2, bar `13 / 16`. **Passes** restarts the list at each pass boundary, even after a partial section. **Overtime** continues the list beyond the set. Changing the list never seeks or restarts playback.
+In **Cycles per section**, enter `8` or a space-separated list like `8 16 8 32` without quotes. Choose **Apply settings**. The colored bands show how long each section lasts.
+
+![Pulsar clock settings with 8 16 8 32 in Cycles per section and four proportional bands across a 64-cycle set.](docs/variable-sections.png)
+
+*In this simulated set, sections start at cycles 0, 8, 24 and 32. At cycle 20, the clock shows section 2, bar `13 / 16`.*
+
+The list repeats after 64 cycles. **Passes** restarts the list at each pass boundary, even after a partial section. **Overtime** continues the list beyond the set. Changing the list never seeks or restarts playback.
 
 Use full Tidal expressions only in your `.tidal` file. `setCyclesPerSection` takes a `Pattern Int` and queries cycles `[0, 1)` once per call. The gear shows the resulting numbers in time order, keeping query order for ties. Only those numbers repeat; evaluate again to refresh them. The clock accepts 1–256 values of 1–1,000,000 cycles each. Empty, invalid or oversized results and evaluations that time out after one second leave the previous setting in place. Start Clock enables `OverloadedStrings` for quoted patterns in GHCi; no `BootTidal.hs` edit is needed.
 

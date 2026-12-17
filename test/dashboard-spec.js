@@ -1018,6 +1018,20 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     expect(writes.length).toBe(0);
   });
 
+  it('routes cursor movement and deletion to the focused clock input', () => {
+    clock.panel.getItem().querySelector('.tidal-clock-settings-button').click();
+    clock.editButtons.position.click();
+    for (const field of [clock.lengthInput, clock.sectionInput, clock.editorInput]) {
+      field.focus();
+      expect(document.activeElement).toBe(field);
+      for (const keystrokes of ['left', 'right', 'backspace', 'delete']) {
+        const [binding] = atom.keymaps.findKeyBindings({ target: field, keystrokes });
+        expect(binding?.command).toBe('native!');
+      }
+    }
+    expect(writes).toEqual([]);
+  });
+
   it('does not rebase a focused target draft onto an external saved change', () => {
     clock.panel.getItem().querySelector('.tidal-clock-settings-button').click();
     const length = clock.lengthInput;
@@ -1212,9 +1226,9 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
       const gear = root.querySelector('.tidal-clock-settings-button').getBoundingClientRect();
       expect(gear.width).toBeGreaterThan(0);
       expect(gear.left).toBeGreaterThan(remaining.right);
-      expect(rail.width).toBeGreaterThan(100);
+      expect(rail.width).toBeGreaterThan(root.clientWidth - 24);
       expect(root.scrollWidth).toBeLessThan(root.clientWidth + 2);
-      if (width === 1200) expect(root.scrollHeight).toBeLessThan(160);
+      expect(root.scrollHeight).toBeLessThan(width === 1200 ? 85 : 145);
       expect(Number.parseFloat(getComputedStyle(clock.values.elapsed).fontSize)).toBeGreaterThan(18);
     };
     for (const width of [1200, 620]) {
@@ -1236,6 +1250,7 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
       pointer('mousemove', rect.right - 1);
       expect(clock.hoverLabel.getBoundingClientRect().right).toBeLessThan(rect.right + 1);
       pointer('mousemove', rect.left + rect.width * 0.405);
+      expect(clock.hoverLabel.getBoundingClientRect().bottom).toBeLessThan(clock.values.position.getBoundingClientRect().top);
       await capture(`hover-${width}`);
       pointer('mouseleave');
       setLength('200');

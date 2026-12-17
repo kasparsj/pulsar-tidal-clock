@@ -96,6 +96,7 @@ test('state parser rejects stale, malformed, non-finite and partial snapshots', 
   const now = Date.now();
   const valid = ['1', session, '1', String(now), '-0.25', '128', '4.0', '0', 'online', '-', 'none', ''].join('\n') + '\n';
   assert.equal(parseState(valid, session, now).cycle, -0.25);
+  assert.equal(parseState(valid, session, now).sampledAt, now);
   for (const invalid of [valid.slice(0,-1),valid.replace('128','NaN'),valid.replace('4.0','0'),valid.replace('online','other'),valid.replace(String(now),String(now-3001))]) assert.throws(() => parseState(invalid, session, now));
 });
 

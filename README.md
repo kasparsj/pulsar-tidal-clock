@@ -2,7 +2,7 @@
 
 Track tempo, cycle, beat, section and performance time above the editor in [Pulsar](https://pulsar-edit.dev/). The dashboard reads your active [TidalCycles](https://tidalcycles.org/) GHCi stream and lets you change tempo or jump to another part of your set.
 
-![Pulsar Tidal Clock showing a 05:00 set length, section 9 with previous and next chevrons, 02:12 elapsed, 02:48 remaining, and a hover preview of section 9, cycle 64 on the colored bar](docs/dashboard.png)
+![Pulsar clock at cycle 70 in section 9. The white playhead marks the end of the bright fill. Hover previews cycle 64, with 02:12 elapsed and 02:48 remaining.](docs/dashboard.png)
 
 *Captured in Pulsar with a simulated clock at 128 BPM and eight cycles per section.*
 
@@ -40,11 +40,13 @@ Click the gear beside **Remaining** and enter a set length and **Cycles per sect
 
 **Hover anywhere on the bar** to preview the section and absolute cycle. Click to seek to that cycle in either mode. With the bar focused, use the arrow keys to step one cycle, Home to seek to zero or End to seek to the last whole cycle on the bar.
 
-The **white playhead** follows the cycle reported by Tidal, including after a click or section jump. The bright fill shows set progress. In time mode the fill keeps advancing with elapsed time even when the playhead jumps backwards. In cycle mode both move together up to the target.
+The **white playhead and the edge of the bright fill** show the same musical position in both modes. They move together when you seek. Between samples, the clock estimates motion from Tidal’s tempo and meter for up to 600 ms from the sample timestamp, then holds. Cycle, Beat, Section, accessible slider values and commands use measured samples, so the numbers can briefly trail the line. A seek moves the line when Tidal reports the change.
 
-The bar starts at cycle zero. Cycle mode ends at the target, including any partial final section. Time mode estimates the number of cycles in the set using the current BPM and meter. If playback goes further, the bar expands in increments of that estimate and retains the extra range on backward seeks. Changing tempo, meter or set length recalculates the range. Six repeating colors identify sections and thin dividers mark cycles. Dense bars omit dividers or use a neutral color when bands cannot fit legibly.
+The bar starts at zero. In cycle mode it ends at the target, including any partial final section. In time mode the clock adds one full set’s worth of cycles to the position at attachment (or zero if negative). For example, `05:00` at 128 BPM and four beats per cycle adds 160 cycles. Attach at cycle 70 and the bar ends at 230. The range stays fixed through seeks, tempo and meter changes, and same-session reconnects. Changing length or mode sets a new range at the current position. An acknowledged Reset recalculates it from zero. The limit is 1,000,000,000 cycles.
 
-At the target in either mode, the bar is full and Remaining reaches 00:00. After the target, Overtime displays the excess duration and the bar stays full. Playback continues until you explicitly act.
+Six repeating colors mark sections and thin lines divide cycles. Large starting positions compress the grid. Dense bars omit dividers or use a neutral color. If the range changes while you click, click again after checking the preview.
+
+**Beyond bar** means the measured cycle has passed the right edge. The line and fill stay there until you return to range. You can still edit Cycle or use Next in time mode to go farther. **Overtime** means you passed the set target. In time mode you can reach the edge early after a forward seek, or enter overtime mid-bar after a backward seek. Read Remaining or Overtime for the time budget. Neither limit stops playback.
 
 You can change the target, section size or mode during a set. Settings changes preserve both the current musical position and the original timer, so returning to time mode restores elapsed time since the original start or last acknowledged reset. Settings can also be saved while the clock is offline. An invalid saved length disables set progress and section navigation while retaining available live BPM, Cycle, Beat, Reset cycle and Hush controls. An invalid section size disables section navigation and colored bands, leaving set timing and bar seeking available. Correct the relevant setting to restore the missing display or controls. If saved settings change while you are editing, review your draft and apply again.
 
@@ -92,6 +94,23 @@ pulsar --test test/dashboard-spec.js
 
 The `spec` integration test boots a silent stream with no OSC targets or Link synchronization, uses a disposable IPC directory, and launches GHCi with `-ignore-dot-ghci`. It checks both set length modes, configurable section sizes, live tempo and section seeks, Reset cycle and Hush acknowledgements, manual Start and Stop, and teardown when GHCi exits. The separate dashboard renderer fixture uses a simulated bridge to exercise timing, settings, controls, recovery and responsive layout. Both use the Pulsar spec runner's disposable configuration. Check live playback, SuperDirt sound tails and Link peer timing separately in your rehearsal setup.
 
+### Measure renderer timing
+
+Keep Pulsar in the foreground on a 60 Hz or faster display. This opt-in test attaches five seconds late to a silent Tidal pattern, then records two minutes in each mode. The analyzer checks alignment, stalls, jumps and drift against source timestamps. It writes `metrics.json` next to each trace and exits nonzero on a failed check.
+
+```sh
+out="$(mktemp -d)"
+for target in 05:00 200; do
+  run="$out/${target/:/-}"
+  CLOCK_TIMING_OUT="$run" CLOCK_TIMING_TARGET="$target" CLOCK_TIMING_MS=120000 \
+    pulsar --test test/timing-spec.js && node test/analyze-timing.js "$run/trace.json" || break
+done
+CLOCK_TIMING_OUT="$out/transitions" CLOCK_TIMING_SOURCE=simulated CLOCK_TIMING_TRANSITIONS=1 \
+  pulsar --test test/timing-spec.js
+```
+
+The simulated run checks transitions such as seeks, Reset, meter changes and reconnects directly in Pulsar. To refresh the dashboard image, run `TIDAL_CLOCK_UI_EVIDENCE="$out/ui" pulsar --test test/dashboard-spec.js` and inspect `hover-1200.png`.
+
 ### Rehearse a local checkout on macOS
 
 From the checkout directory, launch a separate Pulsar profile with the installed TidalCycles package and this checkout linked into it. The temporary profile and private IPC directory keep the installed clock and its settings separate.
@@ -109,9 +128,9 @@ From the checkout directory, launch a separate Pulsar profile with the installed
 
 This recipe assumes Pulsar is installed in Applications and TidalCycles in the default package directory. If needed, set the GHCi and boot file paths in the temporary profile. Use the silent test boot file `spec/BootTidal.hs` for a first rehearsal.
 
-1. Boot the rehearsal stream, then start the clock. With `05:00` and eight cycles per section selected, check that the colored sections and cycle dividers are visible. Hover over bright and dim areas, then click and check that the white playhead moves to the previewed cycle. Use both section chevrons and check that Cycle and the playhead jump to the adjacent section start. Edit BPM and reopen the dashboard. Elapsed time should keep increasing throughout.
+1. Boot the rehearsal stream, play one familiar pattern and wait five seconds before starting the clock. With `05:00` and eight cycles per section, watch the white line and bright edge move together past fixed section marks. Hover on either side and click to check the previewed cycle. Try both section chevrons, edit BPM and reopen the dashboard. The range should stay fixed and elapsed time should keep increasing.
 2. Apply a short time target and allow it to run into overtime. Switch to a cycle target of 17 and keep eight cycles per section. Check the shorter final section, change BPM, and seek with the bar and section chevrons. The colors should stay fixed while the time estimates change. Previous should be disabled in section 1 and Next in section 3. Let playback continue past the target, then change the section size and confirm that the musical position stays the same.
 3. Switch back to time mode. Check that the original elapsed timer has been retained, then use **Reset cycle** and confirm it returns to zero after acknowledgement. Check Hush separately.
 4. Stop the clock, then quit the rehearsal Tidal stream and Pulsar window.
 
-For audible rehearsal, use your performance boot configuration and an isolated audio environment. Test real audio, sound tails and any intended Link peers before a performance.
+For audible rehearsal, use your performance boot configuration in an isolated audio environment. Listen through the target and into overtime. Note audible skips and visual stalls separately, with their times. Silent tests cannot establish audio continuity, device latency or peer sync. Test Link only with the other players’ agreement.

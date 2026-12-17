@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { position, mmss, parseSetLength, parseCyclesPerSection, sectionAtCycle, railSpan, beatInCycle, numberInput, MAX_CYCLE, MIN_BPM, MAX_BPM } = require('../lib/position');
+const { position, mmss, parseSetLength, parseCyclesPerSection, sectionAtCycle, railSpan, railFraction, motionAnchor, frameCycle, beatInCycle, numberInput, MAX_CYCLE, MIN_BPM, MAX_BPM } = require('../lib/position');
 
 const config = (length, bpm = 128, beatsPerCycle = 4) => ({
   ...parseSetLength(length), bpm, beatsPerCycle
@@ -104,15 +104,114 @@ test('absolute sections start at one, change on cycle boundaries and never wrap'
   assert.throws(() => sectionAtCycle(NaN, 8));
 });
 
-test('timed rail extends for late attachment and stays stable on backward seeks', () => {
-  const timed = config('05:00', 120, 4);
-  assert.equal(railSpan(80, timed), 150);
-  assert.equal(railSpan(80, config('05:00', 240, 4)), 300);
-  assert.equal(railSpan(-0.5, timed), 150);
-  const extended = railSpan(180, timed);
-  assert.ok(extended >= 180);
-  assert.equal(railSpan(20, timed, extended), extended);
+test('timed rail starts with a full projected duration of headroom after attachment', () => {
+  const timed = config('05:00');
+  for (const [cycle, span] of [[-0.5, 160], [0, 160], [159.99, 319.99], [160, 320], [160.13, 320.13], [172.5, 332.5]]) {
+    assert.equal(railSpan(cycle, timed), span);
+  }
+  const span = railSpan(0, timed);
+  assert.equal(railFraction(160, span), 1);
+  assert.equal(railFraction(160.13, span), 1);
+  assert.equal(railFraction(-0.2, span), 0);
+  assert.equal(railFraction(80, span), 0.5);
   assert.equal(railSpan(MAX_CYCLE, timed), MAX_CYCLE);
   assert.equal(railSpan(180, config('10')), 10);
   assert.equal(railSpan(1, config('1000000000')), MAX_CYCLE);
+  assert.equal(railSpan(0, config('00:01', 120, 4)), 0.5);
+  assert.throws(() => railSpan(0, config('05:00', Infinity)));
+});
+
+const wallStart = 1700000000000;
+const rate = 138 / 60000 / 4;
+const sampleAt = (at, patch = {}) => ({
+  session: 'fixture', sampledAt: wallStart + at, cycle: 11.5 + at * rate,
+  bpm: 138, beatsPerCycle: 4, ...patch
+});
+const anchorAt = (sample, receivedAt, previous, discontinuity = false, wallAt = wallStart + receivedAt) =>
+  motionAnchor(sample, receivedAt, wallAt, previous, discontinuity);
+
+test('ideal projection stays aligned for ten minutes across independently phased publication, polling and frames', () => {
+  for (const hz of [30, 60, 120]) {
+    const interval = 1000 / hz;
+    let anchor, previousPosition = -Infinity, publishedAt = 0, sampledAt = 0, nextPoll = 48;
+    let polls = 0, duplicates = 0;
+    for (let frame = 48; frame <= 600000; frame += interval) {
+      // Process polls that happened prior to the frame, independent of frame time.
+      while (nextPoll <= frame) {
+        while (publishedAt <= nextPoll) {
+          sampledAt = publishedAt;
+          publishedAt += 250 + (polls % 6);
+        }
+        if (!anchor || anchor.sample.sampledAt !== wallStart + sampledAt) {
+          anchor = anchorAt(sampleAt(sampledAt), nextPoll, anchor);
+        } else duplicates++;
+        polls++;
+        nextPoll += 250;
+      }
+      const cycle = frameCycle(anchor, frame);
+      assert.ok(Math.abs(cycle - sampleAt(frame).cycle) / rate <= 1, `at ${frame} ms, ${hz} Hz`);
+      assert.ok(cycle >= previousPosition);
+      previousPosition = cycle;
+    }
+    assert.ok(duplicates > 0);
+  }
+});
+
+test('noise correction uses the previous trajectory at receipt, stays monotone and converges', () => {
+  let anchor = anchorAt(sampleAt(0), 40);
+  let previousPosition = frameCycle(anchor, 40);
+  for (let at = 250; at <= 2000; at += 250) {
+    const received = at + 48;
+    const before = frameCycle(anchor, received);
+    const correctionMs = at % 500 === 0 ? 10 : -10;
+    const sample = sampleAt(at, { cycle: sampleAt(at).cycle + correctionMs * rate });
+    anchor = anchorAt(sample, received, anchor);
+    assert.ok(Math.abs(frameCycle(anchor, received) - before) / rate < 1e-8);
+    for (let frame = received; frame < received + 200; frame += 5) {
+      const cycle = frameCycle(anchor, frame);
+      assert.ok(cycle >= previousPosition);
+      previousPosition = cycle;
+    }
+    const settled = frameCycle(anchor, received + 200);
+    assert.ok(Math.abs(settled - (sample.cycle + (received + 200 - at) * rate)) / rate < 1e-8);
+  }
+});
+
+test('freezes at a 600 ms source age and reanchors after expiry or discontinuities', () => {
+  const initial = anchorAt(sampleAt(0), 100);
+  const frozen = sampleAt(600).cycle;
+  assert.equal(frameCycle(initial, 600), frozen);
+  assert.equal(frameCycle(initial, 3000), frozen);
+  const expired = anchorAt(sampleAt(650), 700, initial);
+  assert.equal(expired.correction, 0);
+  assert.equal(frameCycle(expired, 700), sampleAt(700).cycle);
+  const old = anchorAt(sampleAt(0), 800);
+  assert.equal(frameCycle(old, 800), frozen);
+  assert.equal(frameCycle(old, 5000), frozen);
+  for (const [patch, jump] of [
+    [{ cycle: 80 }, false], [{ cycle: 0 }, false], [{ bpm: 120 }, false],
+    [{ beatsPerCycle: 3 }, false], [{ session: 'new' }, false], [{}, true]
+  ]) {
+    const sample = sampleAt(250, patch);
+    const anchor = anchorAt(sample, 280, initial, jump);
+    assert.equal(anchor.correction, 0);
+    assert.ok(Math.abs(frameCycle(anchor, 280) - (sample.cycle + anchor.rate * 30)) < 1e-10);
+  }
+});
+
+test('anomalous timestamp or wall clock changes drop prediction until consistent timing returns', () => {
+  const initial = anchorAt(sampleAt(0), 30);
+  for (const [bad, wallAt] of [
+    [sampleAt(250, { sampledAt: wallStart + 500 }), wallStart + 280],
+    [sampleAt(250, { sampledAt: wallStart }), wallStart + 280],
+    [sampleAt(250), wallStart + 400]
+  ]) {
+    const invalid = anchorAt(bad, 280, initial, false, wallAt);
+    assert.equal(invalid.valid, false);
+    assert.equal(frameCycle(invalid, 280), bad.cycle);
+    assert.equal(frameCycle(invalid, 1000), bad.cycle);
+    const coherent = anchorAt(sampleAt(1200), 1280, invalid, false, wallAt + 1000);
+    assert.equal(coherent.valid, true);
+    assert.equal(coherent.correction, 0);
+  }
 });

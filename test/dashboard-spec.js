@@ -288,12 +288,20 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
       ]) {
         update({ cycle });
         expect(clock.values.section.textContent).toBe(section);
+        expect(clock.suffixes.section.textContent).toBe(length === '05:00' ? '/ 20' : '/ 2');
       }
     }
     const origin = clock.startedAt;
     atom.config.set('pulsar-tidal-clock.cyclesPerSection', 5);
     clock.update();
     expect(clock.values.section.textContent).toBe('35');
+    expect(clock.suffixes.section.textContent).toBe('/ 2');
+    setLength('17');
+    expect(clock.suffixes.section.textContent).toBe('/ 4');
+    update({ status: 'offline' });
+    expect(clock.suffixes.section.textContent).toBe('');
+    update({ status: 'online' });
+    expect(clock.suffixes.section.textContent).toBe('/ 4');
     expect(clock.values.cycle.textContent).toBe('172');
     expect(clock.startedAt).toBe(origin);
     expect(writes).toEqual([]);

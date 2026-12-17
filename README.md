@@ -52,7 +52,7 @@ Settings never seek the stream. An invalid length disables set progress, Positio
 
 ## Edit values and control playback
 
-**BPM**, **Cycle** and **Beat** come from Tidal. The clock displays whole cycles and uses the stream’s meter for beats. The cycle can briefly be negative around a reset or before the starting beat. **Section** shows the current section based on the absolute cycle, starting with section 1 at cycle zero. With the default size, cycles 0–7 belong to section 1 and cycles 8–15 to section 2. Section numbers continue into overtime.
+**BPM**, **Cycle** and **Beat** come from Tidal. The clock displays whole cycles and uses the stream’s meter for beats. The cycle can briefly be negative around a reset or before the starting beat. **Section** shows the current section and the total for the set, counting a partial final section. With eight cycles per section, cycles 0–7 belong to section 1 and cycles 8–15 to section 2. A 17-cycle set shows `3 / 3` at cycle 16. In overtime the current section keeps increasing while the total stays fixed.
 
 Select **BPM**, **Cycle** or **Position** to edit. Enter the value and choose **Apply**, or press Enter. Press Escape or Cancel to discard the edit. The bridge validates the request against the current stream and the display changes when Tidal reports the result. Live updates cannot overwrite an open edit. If its session or relevant timing context changes, review the updated context and explicitly apply again.
 

@@ -40,12 +40,13 @@ test('inverse mapping preserves other coordinates and current pass', () => {
   assert.equal(seekTarget('cycle', '0', cycle, config), 0);
 });
 
-test('navigation crosses pass boundaries and clamps previous at zero', () => {
-  assert.equal(adjacentCycle(959.5, config, 'section', 1), 960);
-  assert.equal(adjacentCycle(960, config, 'section', -1), 944);
-  assert.equal(adjacentCycle(960, config, 'movement', -1), 800);
-  assert.equal(adjacentCycle(0.5, config, 'movement', -1), 0);
-  assert.equal(adjacentCycle(-0.5, config, 'section', -1), 0);
+test('navigation stays within the current movement or pass', () => {
+  assert.equal(adjacentCycle(172, config, 'section', 1), 176);
+  assert.equal(adjacentCycle(1121, config, 'movement', -1), 960);
+  assert.throws(() => adjacentCycle(159.5, config, 'section', 1));
+  assert.throws(() => adjacentCycle(160, config, 'section', -1));
+  assert.throws(() => adjacentCycle(959.5, config, 'movement', 1));
+  assert.throws(() => adjacentCycle(960, config, 'movement', -1));
 });
 
 test('reject invalid, malformed and overflowing edits or configs', () => {

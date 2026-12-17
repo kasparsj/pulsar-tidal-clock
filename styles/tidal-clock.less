@@ -15,7 +15,6 @@
   background: @background-color-highlight;
 }
 .tidal-clock-panel {
-  container-type: inline-size;
   background: @tool-panel-background-color;
   color: @text-color;
   border-bottom: 1px solid @tool-panel-border-color;
@@ -118,19 +117,32 @@
   pointer-events: none;
 }
 
-.tidal-clock-transport {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  align-items: center;
-  flex: 1 1 auto;
-  justify-content: center;
+.tidal-clock-transport { display: flex; gap: 5px; margin-left: auto; }
+.tidal-clock-stepper { display: flex; align-items: flex-end; flex: 1 1 auto; }
+.tidal-clock-stepper .tidal-clock-metric { flex: 0 0 auto; min-width: 0; align-items: center; }
+.tidal-clock-arrow {
+  width: 18px;
+  height: 26px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 3px;
+  color: @text-color;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
 }
-.tidal-clock-controls { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
-.tidal-clock-heading > .btn { margin-left: auto; }
-@container (max-width: 960px) {
-  .tidal-clock-transport { order: 1; flex-basis: 100%; justify-content: space-between; }
+.tidal-clock-arrow::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
 }
+.tidal-clock-arrow:first-child::before { transform: rotate(135deg); }
+.tidal-clock-arrow:disabled { opacity: 0.3; cursor: default; }
+.tidal-clock-arrow:not(:disabled):hover { background: @background-color-highlight; color: @text-color-highlight; }
 .tidal-clock-panel .btn { min-height: 26px; white-space: nowrap; }
 .tidal-clock-editor, .tidal-clock-confirm, .tidal-clock-settings-form {
   display: flex;

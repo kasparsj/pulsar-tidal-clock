@@ -51,7 +51,7 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     expect(clock.values.elapsed.textContent).not.toBe(initialTime);
     expect(parseFloat(clock.progress.style.width)).toBeGreaterThan(initialProgress);
     expect(clock.toggle.textContent).toContain('C350 · M3/6');
-    expect(clock.navigation[0].disabled).toBe(false);
+    expect(clock.navigation.movement.previous.disabled).toBe(false);
     expect(clock.hushButton.disabled).toBe(false);
     expect(writes.length).toBe(0);
   });
@@ -67,7 +67,7 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     expect(clock.values.movement.textContent).toBe('—');
     expect(clock.toggle.textContent).toContain('C172');
     expect(clock.hint.textContent).toContain('Arrangement must contain');
-    expect(clock.navigation.every(control => control.disabled)).toBe(true);
+    expect(Array.from(workspace.querySelectorAll('.tidal-clock-arrow')).every(control => control.disabled)).toBe(true);
     expect(clock.editButtons.movement.disabled).toBe(true);
     expect(clock.editButtons.elapsed.disabled).toBe(true);
     expect(clock.editButtons.bpm.disabled).toBe(false);
@@ -93,7 +93,7 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     atom.config.set('pulsar-tidal-clock.cyclesPerSection', 16);
     atom.config.set('pulsar-tidal-clock.sectionsPerMovement', 10);
     clock.update();
-    expect(clock.navigation.every(control => !control.disabled)).toBe(true);
+    expect(Array.from(workspace.querySelectorAll('.tidal-clock-arrow')).every(control => !control.disabled)).toBe(true);
     expect(clock.editButtons.elapsed.disabled).toBe(false);
     expect(clock.hint.textContent).toContain('Select a value');
   });
@@ -113,7 +113,7 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     expect(clock.values.bpm.textContent).toBe('130');
     ack(writes[0].id, 'accepted', 'queued');
     expect(clock.pending).not.toBe(null);
-    expect(clock.navigation[0].disabled).toBe(true);
+    expect(clock.navigation.movement.previous.disabled).toBe(true);
     update({ bpm: 144 });
     ack(writes[0].id, 'applied', 'Tempo observed');
     expect(clock.pending).toBe(null);
@@ -134,8 +134,11 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     // Ten sections of 16 bars, with six colors per repeating gradient.
     expect(clock.rail.style.backgroundSize).toBe('0.625% 8px, 60% 8px');
     spyOn(clock.rail, 'getBoundingClientRect').andReturn({ left: 100, width: 800 });
-    clock.rail.dispatchEvent(new MouseEvent('mousemove', { clientX: 500 }));
-    expect(clock.sectionPreview.textContent).toBe('Section 6');
+    for (const [clientX, bar] of [[100, 1], [105, 2], [499, 16], [500, 1], [900, 16]]) {
+      clock.rail.dispatchEvent(new MouseEvent('mousemove', { clientX }));
+      expect(clock.sectionPreview.textContent).toBe('Bar ' + bar);
+    }
+    expect(writes.length).toBe(0);
     clock.rail.dispatchEvent(new MouseEvent('click', { clientX: 500 }));
     expect(writes[0].value).toBe(240);
     atom.config.set('pulsar-tidal-clock.movements', 6);
@@ -192,9 +195,47 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     expect(clock.rail.getAttribute('aria-disabled')).toBe('true');
   });
 
+  it('flanks each editable value with arrows and respects its own boundaries', () => {
+    const { movement, section } = clock.navigation;
+    for (const [unit, pair] of Object.entries(clock.navigation)) {
+      expect(clock.editButtons[unit].previousElementSibling).toBe(pair.previous);
+      expect(clock.editButtons[unit].nextElementSibling).toBe(pair.next);
+    }
+    update({ cycle: 0 });
+    for (const pair of [movement, section]) {
+      expect(pair.previous.disabled).toBe(true);
+      expect(pair.next.disabled).toBe(false);
+    }
+    update({ cycle: 959 });
+    for (const pair of [movement, section]) {
+      expect(pair.previous.disabled).toBe(false);
+      expect(pair.next.disabled).toBe(true);
+      pair.next.click();
+    }
+    expect(writes.length).toBe(0);
+    atom.config.set('pulsar-tidal-clock.movements', 1);
+    clock.update();
+    expect(movement.previous.hidden && movement.next.hidden).toBe(true);
+    expect(section.next.hidden).toBe(false);
+    atom.config.set('pulsar-tidal-clock.sectionsPerMovement', 1);
+    clock.update();
+    expect(section.previous.hidden && section.next.hidden).toBe(true);
+    atom.config.set('pulsar-tidal-clock.movements', 6);
+    atom.config.set('pulsar-tidal-clock.sectionsPerMovement', 10);
+  });
+
+  it('does not cross into another movement if playback reaches the last section during confirmation', () => {
+    update({ link: true, cycle: 143 });
+    clock.navigation.section.next.click();
+    snapshot = { ...snapshot, cycle: 144 };
+    clock.confirmButton.click();
+    expect(writes.length).toBe(0);
+    expect(clock.navigation.section.next.disabled).toBe(true);
+  });
+
   it('requires confirmation for Link seek and reset, separates hush and handles session loss', () => {
     update({ link: true });
-    clock.navigation[2].click();
+    clock.navigation.section.next.click();
     expect(clock.confirmBox.hidden).toBe(false);
     expect(writes.length).toBe(0);
     clock.confirmButton.click();
@@ -218,7 +259,7 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
 
   it('reconfirms relative navigation when the clock crosses a boundary or settings change', () => {
     update({ link: true });
-    clock.navigation[2].click();
+    clock.navigation.section.next.click();
     expect(clock.confirmText.textContent).toContain('cycle 176');
     // The next section is now 192. Confirm must sample and propose it instead.
     snapshot = { ...snapshot, cycle: 180 };

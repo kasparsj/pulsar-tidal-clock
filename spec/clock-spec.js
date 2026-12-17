@@ -115,7 +115,7 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
       expect(clock.snapshot.beatsPerCycle).toBe(4);
       expect(fs.existsSync(registration)).toBe(true);
       expect(clock.rail.getAttribute('role')).toBe('slider');
-      expect(clock.values.target.textContent).toBe('05:00');
+      expect(clock.lengthInput.value).toBe('05:00');
       expect(clock.sectionInput.value).toBe('8');
       expectSection(8);
       expect(clock.values.elapsed.textContent).toBe('00:00');
@@ -171,7 +171,7 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
       expect(performance.now() - origin).toBeLessThan(60000);
       setLength('200');
       expect(clock.rail.getAttribute('role')).toBe('slider');
-      expect(clock.values.target.textContent).toBe('200 cycles');
+      expect(clock.suffixes.cycle.textContent).toBe('/ 200');
       expect(clock.livePosition.progress).toBeGreaterThan(0.79);
       expect(clock.livePosition.progress).toBeLessThan(0.82);
       expect(clock.livePosition.totalSeconds).toBe(375);
@@ -256,7 +256,7 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
       expect(path.join(fixture, 'ipc', clock.snapshot.session)).not.toBe(registration);
       expect(clock.startedAt).toBeGreaterThan(origin);
       expect(clock.values.elapsed.textContent).toBe('00:00');
-      expect(clock.values.target.textContent).toBe('05:00');
+      expect(clock.lengthInput.value).toBe('05:00');
       expect(clock.sectionInput.value).toBe('16');
       expectSection(16);
       repl.ghci.writeLine(':quit');

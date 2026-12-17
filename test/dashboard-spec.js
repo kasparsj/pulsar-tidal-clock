@@ -256,7 +256,7 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     expect(caption('section')).toBe('Section');
     expect(clock.values.elapsed.textContent).toBe('00:00');
     expect(clock.values.remaining.textContent).toBe('00:23');
-    expect(clock.values.target.textContent).toBe('05:00');
+    expect(clock.lengthInput.value).toBe('05:00');
     expect(clock.rail.getAttribute('role')).toBe('slider');
     expect(clock.rail.tabIndex).toBe(0);
     expect(Object.keys(clock.editButtons).sort()).toEqual(['bpm', 'cycle', 'position']);
@@ -277,6 +277,35 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     expect(clock.toggle.textContent).toContain('C350');
     expect(clock.startedAt).toBe(runningOrigin);
     expect(writes.length).toBe(0);
+  });
+
+  it('shows the bar within each section and both absolute positions against their totals', () => {
+    setLength('250');
+    update({ cycle: 120.25, bpm: 120 });
+    expect(Object.values(clock.captions).map(label => label.textContent)).toEqual([
+      'BPM', 'Beat', 'Bar', 'Section', 'Position (time)', 'Position (cycle)', 'Elapsed', 'Remaining (est.)'
+    ]);
+    expect(clock.values.cycle.textContent).toBe('120');
+    expect(clock.suffixes.cycle.textContent).toBe('/ 250');
+    expect(clock.values.position.textContent).toBe('04:00');
+    expect(clock.suffixes.position.textContent).toBe('/ 08:20');
+    update({ bpm: 60 });
+    expect(clock.suffixes.position.textContent).toBe('/ 16:40');
+    expect(clock.suffixes.cycle.textContent).toBe('/ 250');
+    for (const [cycle, bar] of [[-0.1, 1], [7.99, 8], [8, 1], [70.5, 7], [250, 3]]) {
+      update({ cycle });
+      expect(clock.values.bar.textContent).toBe(String(bar));
+      expect(clock.suffixes.bar.textContent).toBe('/ 8');
+    }
+    atom.config.set('pulsar-tidal-clock.cyclesPerSection', 5);
+    clock.update();
+    expect(clock.values.bar.textContent).toBe('1');
+    expect(clock.suffixes.bar.textContent).toBe('/ 5');
+    update({ status: 'offline' });
+    expect(clock.values.bar.textContent).toBe('—');
+    expect(clock.suffixes.position.textContent).toBe('');
+    expect(clock.suffixes.cycle.textContent).toBe('');
+    expect(writes).toEqual([]);
   });
 
   it('displays the live absolute section across cycle boundaries, set targets and mode changes', () => {
@@ -477,7 +506,7 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     expect(clock.livePosition.progress).toBe(1);
     setLength('01:00');
     expect(clock.livePosition.progress).toBe(1);
-    expect(clock.values.target.textContent).toBe('01:00');
+    expect(clock.lengthInput.value).toBe('01:00');
     expect(caption('remaining')).toContain('Overtime');
     expect(clock.values.remaining.textContent).toBe('11:30');
     setLength('05:00');
@@ -492,7 +521,7 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
   it('uses cycle position and current tempo/meter for cycle-mode progress and estimates', () => {
     setLength('200');
     update({ cycle: 100, bpm: 120, beatsPerCycle: 4 });
-    expect(clock.values.target.textContent).toBe('200 cycles');
+    expect(clock.suffixes.cycle.textContent).toBe('/ 200');
     expect(clock.values.position.textContent).toBe('03:20');
     expect(clock.values.remaining.textContent).toBe('03:20');
     expect(caption('elapsed')).toBe('Elapsed');
@@ -681,12 +710,14 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
       key === 'pulsar-tidal-clock.cyclesPerSection' ? 0 : readConfig(key, ...args));
     clock.update();
     expect(clock.values.section.textContent).toBe('—');
+    expect(clock.values.bar.textContent).toBe('—');
+    expect(clock.suffixes.bar.textContent).toBe('');
     expect(sectionArrow('Previous').disabled).toBe(true);
     expect(sectionArrow('Next').disabled).toBe(true);
     sectionArrow('Next').click();
     expect(writes).toEqual([]);
     expect(clock.liveGrid).toBe(null);
-    expect(clock.values.target.textContent).toBe('200 cycles');
+    expect(clock.suffixes.cycle.textContent).toBe('/ 200');
     expect(clock.livePosition.progress).toBe(172.5 / 200);
     expect(clock.rail.tabIndex).toBe(0);
     expect(clock.hushButton.disabled).toBe(false);
@@ -1054,7 +1085,7 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     expectLogged('Saved settings changed');
     clock.applySettings();
     expect(atom.config.get('pulsar-tidal-clock.setLength')).toBe('80');
-    expect(clock.values.target.textContent).toBe('80 cycles');
+    expect(clock.suffixes.cycle.textContent).toBe('/ 80');
     expect(writes).toEqual([]);
   });
 
@@ -1153,13 +1184,13 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     expect(atom.config.get('pulsar-tidal-clock.setLength')).toBe('240');
     expect(writes.length).toBe(0);
     update({ status: 'online' });
-    expect(clock.values.target.textContent).toBe('240 cycles');
+    expect(clock.suffixes.cycle.textContent).toBe('/ 240');
     expect(clock.livePosition.progress).toBe(172.5 / 240);
     const origin = clock.startedAt;
     draftLength('02:30');
     clock.applySettings();
     expect(atom.config.get('pulsar-tidal-clock.setLength')).toBe('02:30');
-    expect(clock.values.target.textContent).toBe('02:30');
+    expect(clock.lengthInput.value).toBe('02:30');
     expect(clock.startedAt).toBe(origin);
     expect(clock.lengthInput.hasAttribute('aria-invalid')).toBe(false);
     draftLength('320');
@@ -1251,6 +1282,8 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
       expect(clock.values.section.textContent).toBe('9');
       expect(clock.values.elapsed.textContent).toBe('02:45');
       expect(clock.values.position.textContent).toBe('02:12');
+      expect(clock.suffixes.position.textContent).toBe('/ 05:00');
+      expect(clock.suffixes.cycle.textContent).toBe('/ 160');
       expect(clock.values.remaining.textContent).toBe('02:48');
       checkLayout(width);
       await capture(`dashboard-${width}`);
@@ -1263,7 +1296,7 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
       pointer('mouseleave');
       setLength('200');
       update({ cycle: 70.5 });
-      expect(clock.values.target.textContent).toBe('200 cycles');
+      expect(clock.suffixes.cycle.textContent).toBe('/ 200');
       checkLayout(width);
       if (width === 620) {
         const canvas = clock.sectionCanvas;

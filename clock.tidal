@@ -1,5 +1,6 @@
 -- Loaded only by Start Clock, after the selected GHCi has created tidal.
 -- The caller supplies tidalPulsarToken (32 lowercase hex characters).
+:set -XOverloadedStrings
 import qualified Control.Concurrent as PulsarThread
 import qualified Control.Concurrent.STM as PulsarSTM
 import qualified Control.Exception as PulsarException
@@ -12,6 +13,7 @@ import qualified Data.List as PulsarList
 import qualified Data.Time.Clock.POSIX as PulsarTime
 import qualified GHC.Clock as PulsarMonotonic
 import qualified Sound.Tidal.Clock as PulsarClock
+import qualified Sound.Tidal.Context as PulsarTidal
 import qualified System.Directory as PulsarDir
 import qualified System.Environment as PulsarEnv
 import qualified System.FilePath as PulsarPath
@@ -138,6 +140,7 @@ let pulsarMillis :: IO Integer
       PulsarPosixDir.createDirectory dir 0o700
       ack <- PulsarRef.newIORef ("-", "none", "")
       lengthEdit <- PulsarRef.newIORef (0 :: Integer, "")
+      sectionEdit <- PulsarRef.newIORef (0 :: Integer, "")
       recent <- PulsarRef.newIORef []
       published <- PulsarRef.newIORef (-1 :: Integer, 0 :: Integer, ("-", "none", ""))
       lastAccepted <- PulsarRef.newIORef (-1 :: Integer)
@@ -149,10 +152,11 @@ let pulsarMillis :: IO Integer
           heartbeat seq = do
             (id,status,msg) <- PulsarRef.readIORef ack
             (revision,value) <- PulsarRef.readIORef lengthEdit
+            (sectionRevision,sizes) <- PulsarRef.readIORef sectionEdit
             (c,bpm) <- sample
             now <- pulsarMillis
             ok <- controllable
-            pulsarAtomic dir "state" (unlines ["2",name,show (seq :: Integer),show now,show c,show bpm,show (realToFrac (cBeatsPerCycle cfg) :: Double),if cEnableLink cfg then "1" else "0",if ok then "online" else "conflict",id,status,msg,show revision,value])
+            pulsarAtomic dir "state" (unlines ["3",name,show (seq :: Integer),show now,show c,show bpm,show (realToFrac (cBeatsPerCycle cfg) :: Double),if cEnableLink cfg then "1" else "0",if ok then "online" else "conflict",id,status,msg,show revision,value,show sectionRevision,sizes])
             PulsarRef.writeIORef published (seq,now,(id,status,msg))
             PulsarThread.threadDelay 250000
             heartbeat (seq+1)
@@ -320,12 +324,28 @@ let pulsarMillis :: IO Integer
                   joinWorkers active
                   watchStop [] marker
       _ <- PulsarThread.forkIO (watchStop workers Nothing)
-      return $ \raw -> case pulsarLength raw of
-        Nothing -> ioError (userError "setLength expects a positive MM:SS duration or 1–1000000000 cycles, e.g. \"05:00\" or \"200\"")
-        Just value -> do
-          ok <- controllable
-          PulsarMonad.unless (ok && not (null workers)) (ioError (userError "Start a single active Tidal Clock before calling setLength"))
-          PulsarRef.atomicModifyIORef' lengthEdit (\(revision,_) -> ((revision+1,value),()))
+      let publishEdit label ref text = do
+            ok <- controllable
+            PulsarMonad.unless (ok && not (null workers)) (ioError (userError ("Start a single active Tidal Clock before calling " ++ label)))
+            PulsarRef.atomicModifyIORef' ref (\(revision,_) -> ((revision+1,text),()))
+          editLength raw = case pulsarLength raw of
+            Nothing -> ioError (userError "setLength expects a positive MM:SS duration or 1–1000000000 cycles, e.g. \"05:00\" or \"200\"")
+            Just text -> publishEdit "setLength" lengthEdit text
+          editSections :: PulsarTidal.Pattern Int -> IO ()
+          editSections pat = do
+            -- Bound before sorting; force all pattern work here, never in heartbeat.
+            result <- PulsarTimeout.timeout 1000000 $ do
+              let events = take 257 (PulsarTidal.queryArc pat (PulsarTidal.Arc 0 1))
+                  ordered = PulsarList.sortOn (PulsarTidal.start . PulsarTidal.part) events
+                  sizes = map PulsarTidal.value ordered
+              PulsarMonad.when (null events || length events > 256 || any (\n -> n < 1 || n > 1000000) sizes)
+                (ioError (userError "setCyclesPerSection expects 1–256 events of 1–1000000 cycles in the first cycle"))
+              let text = unwords (map show sizes)
+              PulsarException.evaluate (length text) >> return text
+            case result of
+              Nothing -> ioError (userError "setCyclesPerSection pattern evaluation timed out")
+              Just text -> publishEdit "setCyclesPerSection" sectionEdit text
+      return (editLength,editSections)
     tidalPulsarStop token = do
       PulsarMonad.unless (pulsarValidToken token) (ioError (userError "Invalid Tidal Clock stop token"))
       let checkDirectory p = do
@@ -350,4 +370,4 @@ let pulsarMillis :: IO Integer
 
 :}
 
-setLength <- pulsarStart tidalPulsarToken tidal
+(setLength,setCyclesPerSection) <- pulsarStart tidalPulsarToken tidal

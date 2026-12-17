@@ -156,6 +156,23 @@ test('absolute sections start at one, change on cycle boundaries and never wrap'
   assert.throws(() => sectionAtCycle(NaN, 8));
 });
 
+test('section lookup repeats, seeks backwards and counts only starts inside the span', () => {
+  const { sectionPlan } = require('../lib/position');
+  const plan = sectionPlan(' 08  16 8 32 ');
+  assert.equal(plan.value, '8 16 8 32');
+  assert.deepEqual(plan.at(20.5), { index: 2, start: 8, end: 24, bar: 13, size: 16 });
+  for (const [cycle, index] of [[64, 5], [32, 4], [24, 3], [23.99, 2], [8, 2], [-1, 1]]) {
+    assert.equal(plan.at(cycle).index, index);
+  }
+  for (const [span, count] of [[0.1, 1], [24, 2], [24.1, 3], [64, 4], [1e9, 62500000]]) {
+    assert.equal(plan.count(span), count);
+  }
+  assert.equal(plan.at(position(32.5, { bpm: 120, beatsPerCycle: 4 }, 24.5).current).index, 2);
+  for (const bad of ['8 0', '8 1.5', '8 1000001', '8*2', '8 16x', '1 '.repeat(257)]) {
+    assert.throws(() => sectionPlan(bad));
+  }
+});
+
 test('timed targets are absolute and preserve fractional cycles within transport bounds', () => {
   const span = railSpan(config('05:00'));
   assert.equal(span, 160);

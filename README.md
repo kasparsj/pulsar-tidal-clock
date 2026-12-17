@@ -29,14 +29,21 @@ After replacing the old clock package, remove any old `:script …/clock.tidal` 
 
 Click the gear beside **Position (cycle)** to edit **Set length**, **Cycles per section** and **At set end**. Choose **Apply settings** to save them in Pulsar. The defaults are `05:00` (five minutes), eight cycles per section and **Passes**. Section size accepts whole numbers from 1 to 1,000,000.
 
-After **Start Clock**, you can also evaluate either line in a `.tidal` file:
+After **Start Clock**, you can also evaluate these commands in a `.tidal` file:
 
 ```haskell
 setLength "05:00"  -- five minutes at the current tempo
 setLength "200"    -- 200 cycles
+
+setCyclesPerSection 8             -- every section lasts eight cycles
+setCyclesPerSection "8 16 8 32"   -- repeat these four sizes
 ```
 
-Use quotes for both formats. The clock saves the new length in Pulsar on its next update. You can edit it again from the gear or your file. If you just changed `setcps`, wait for the new BPM to appear before setting a duration.
+Use quotes for both `setLength` formats. The clock saves length and section edits independently in Pulsar on its next update. You can edit either again from the gear or your file. If you just changed `setcps`, wait for the new BPM to appear before setting a duration.
+
+In **Cycles per section**, enter `8` or a space-separated list like `8 16 8 32` without quotes. That list starts sections at cycles 0, 8, 24, 32, 64, … so cycle 20 shows section 2, bar `13 / 16`. **Passes** restarts the list at each pass boundary, even after a partial section. **Overtime** continues the list beyond the set. Changing the list never seeks or restarts playback.
+
+Use full Tidal expressions only in your `.tidal` file. `setCyclesPerSection` takes a `Pattern Int` and queries cycles `[0, 1)` once per call. The gear shows the resulting numbers in time order, keeping query order for ties. Only those numbers repeat; evaluate again to refresh them. The clock accepts 1–256 values of 1–1,000,000 cycles each. Empty, invalid or oversized results and evaluations that time out after one second leave the previous setting in place. Start Clock enables `OverloadedStrings` for quoted patterns in GHCi; no `BootTidal.hs` edit is needed.
 
 Both length formats define a fixed **span in cycles**, starting at cycle zero:
 

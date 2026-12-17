@@ -121,9 +121,16 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
       expectSection(8);
       expect(clock.toggle.title).toBe('Elapsed: 00:00');
       origin = clock.startedAt;
-      repl.ghci.writeLine('setLength "0:01"');
+      repl.ghci.writeLine('setLength "0:01" >> setCyclesPerSection "8 16 8 32"');
     });
     waitsFor(() => clock.lengthInput.value === '00:01', 'duration from Tidal', 5000);
+    waitsFor(() => clock.sectionInput.value === '8 16 8 32', 'section pattern from Tidal', 5000);
+    runs(() => {
+      expect(atom.config.get('pulsar-tidal-clock.cyclesPerSection')).toBe('8 16 8 32');
+      setSection('4 12');
+      repl.ghci.writeLine('setCyclesPerSection 8');
+    });
+    waitsFor(() => clock.sectionInput.value === '8', 'fixed section size from Tidal', 5000);
     waitsFor(() => clock.snapshot.sequence > firstSequence, 'second live update', 3000);
     waitsFor(() => clock.livePosition?.pass > 1, 'real timed set enters another pass', 5000);
     runs(() => {

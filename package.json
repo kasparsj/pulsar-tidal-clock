@@ -28,12 +28,12 @@
       "description": "Loop the display in passes or count overtime. Tidal keeps playing."
     },
     "cyclesPerSection": {
-      "type": "integer",
+      "type": ["string", "integer"],
       "default": 8,
       "minimum": 1,
       "maximum": 1000000,
       "title": "Cycles per section",
-      "description": "Number of cycles in each colored section."
+      "description": "Enter a whole number or a repeating sequence, e.g. 8 16 8 32."
     }
   },
   "repository": "https://github.com/kasparsj/pulsar-tidal-clock.git"

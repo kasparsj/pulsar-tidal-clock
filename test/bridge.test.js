@@ -124,6 +124,11 @@ test('state parser rejects stale, malformed, non-finite and partial snapshots', 
   assert.equal(parseState(valid, session, now).sampledAt, now);
   for (const invalid of [valid.slice(0,-1),valid.replace('128','NaN'),valid.replace('4.0','0'),valid.replace('online','other'),valid.replace(String(now),String(now-3001))]) assert.throws(() => parseState(invalid, session, now));
   const v2 = '2' + valid.slice(1);
+  assert.deepEqual(parseState(v2 + '1\n200\n', session, now).lengthEdit, { revision: 1, value: '200' });
+  const v3 = '3' + valid.slice(1) + '1\n200\n';
+  for (const suffix of ['', '0\n8\n', '1\n\n', '-1\n8\n', '1\n8\nextra\n']) {
+    assert.throws(() => parseState(v3 + suffix, session, now));
+  }
   for (const suffix of ['', '1\n', '0\n200\n', '1\n\n', '-1\n200\n', '1\n200\nextra\n']) {
     assert.throws(() => parseState(v2 + suffix, session, now));
   }
@@ -146,6 +151,27 @@ test('setLength publishes only valid edits and distinguishes repeat calls', {tim
   f.command('setLength "200"');
   await until(() => f.bridge.read().lengthEdit?.value === '200');
   assert.equal(f.bridge.read().lengthEdit.revision, 3);
+});
+
+test('section patterns are evaluated in time order before publication, independently of length', {timeout: 15000}, async t => {
+  const f = fixture(t).ghci();
+  await ready(f);
+  f.command('setCyclesPerSection 8');
+  await until(() => f.bridge.read().sectionEdit?.value === '8');
+  f.command('setCyclesPerSection "8 16 8 32"');
+  await until(() => f.bridge.read().sectionEdit?.value === '8 16 8 32');
+  for (const pattern of ['silence', '0', '1000001', '"1*257"', '(pure (error "bad event"))']) {
+    f.command(`setCyclesPerSection ${pattern}`);
+  }
+  f.command('setLength "200"');
+  await until(() => f.bridge.read().lengthEdit?.value === '200');
+  assert.equal(f.child.output.match(/setCyclesPerSection expects/g)?.length, 4);
+  assert.match(f.child.output, /bad event/);
+  assert.deepEqual(f.bridge.read().sectionEdit, { revision: 2, value: '8 16 8 32' });
+  f.command('setCyclesPerSection (stack ["8 4", "16 2"])');
+  await until(() => f.bridge.read().sectionEdit?.revision === 3);
+  assert.equal(f.bridge.read().sectionEdit.value, '8 16 4 2');
+  assert.equal(f.bridge.read().lengthEdit.revision, 1);
 });
 
 test('actual isolated Tidal stream tempo, seek, reset, hush and REPL updates', {timeout: 45000}, async t => {

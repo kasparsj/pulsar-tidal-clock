@@ -868,6 +868,10 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     setLength('52');
     expect(pixel(4.5 / 52)).not.toEqual(pixel(12.5 / 52));
     expect(pixel(4.5 / 52)).toEqual(pixel(49.5 / 52));
+    update({ sectionEdit: { revision: 1, value: '8 16 8 32' } });
+    expect(pixel(7.5 / 52)).not.toEqual(pixel(8.5 / 52));
+    expect(pixel(8.5 / 52)).toEqual(pixel(23.5 / 52));
+    expect(pixel(23.5 / 52)).not.toEqual(pixel(24.5 / 52));
     setLength('1000000000');
     expect(clock.liveGrid.cycleSpan).toBe(1000000000);
     expect(clock.sectionCanvas.width).toBeLessThan(4097);
@@ -1360,12 +1364,55 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     expect(writes).toEqual([]);
   });
 
+  it('uses repeating sizes for jumps, pass boundaries, hover, bars and overtime', () => {
+    update({ cycle: 20, lengthEdit: { revision: 1, value: '33' },
+      sectionEdit: { revision: 1, value: '8 16 8 32' } });
+    expect(clock.sectionInput.value).toBe('8 16 8 32');
+    expect(clock.values.bar.textContent).toBe('13');
+    expect(clock.suffixes.bar.textContent).toBe('/ 16');
+    expect(clock.suffixes.section.textContent).toBe('/ 4');
+    expect(clock.toggle.textContent).toContain('S2');
+    expect(clock.rail.getAttribute('aria-valuetext')).toContain('Section 2');
+    expect(clock.sectionTarget(-1)).toBe(0);
+    expect(clock.sectionTarget(1)).toBe(24);
+    const rect = clock.rail.getBoundingClientRect();
+    clock.showHover(rect.left + rect.width * 25 / 33);
+    expect(clock.hoverLabel.textContent).toContain('Section 3');
+    update({ cycle: 32 });
+    expect(sectionArrow('Next').disabled).toBe(true);
+    update({ cycle: 33 });
+    expect(clock.values.section.textContent).toBe('1');
+    expect(clock.sectionTarget(1)).toBe(41);
+    useOvertime();
+    update({ cycle: 64 });
+    expect(clock.values.section.textContent).toBe('5');
+    expect(clock.sectionTarget(-1)).toBe(32);
+    sectionArrow('Previous').click();
+    expect(writes[0].value).toBe(32);
+  });
+
+  it('protects drafts and ignores repeated section edits after a local save', () => {
+    draftSection('4  12');
+    publish({ sectionEdit: { revision: 1, value: '8 16' } });
+    clock.applySettings();
+    expect(clock.settingsFeedback.textContent).toContain('Saved settings changed');
+    expect(clock.sectionInput.value).toBe('4  12');
+    clock.applySettings();
+    update({ lengthEdit: { revision: 1, value: '55' } });
+    expect(clock.sectionInput.value).toBe('4 12');
+    expect(clock.span).toBe(55);
+    publish({ sectionEdit: { revision: 2, value: '4 16' } });
+    sectionArrow('Next').click();
+    expect(writes).toEqual([]);
+    expect(clock.sectionInput.value).toBe('4 16');
+  });
+
   it('validates section sizes before writing any setting and keeps transport independent', () => {
     update({ status: 'offline' });
     clock.panel.getItem().querySelector('.tidal-clock-settings-button').click();
     draftLength('160');
     draftBehavior('overtime');
-    for (const invalid of ['', '0', '-1', '1.5', '1000001']) {
+    for (const invalid of ['', '0', '-1', '1.5', '1000001', '8 0', '8*2', '8 1.5']) {
       draftSection(invalid);
       clock.applySettings();
       expect(atom.config.get('pulsar-tidal-clock.setLength')).toBe('05:00');

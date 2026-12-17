@@ -15,10 +15,11 @@
   background: @background-color-highlight;
 }
 .tidal-clock-panel {
+  container-type: inline-size;
   background: @tool-panel-background-color;
   color: @text-color;
   border-bottom: 1px solid @tool-panel-border-color;
-  padding: 12px 16px 10px;
+  padding: 6px 10px;
   line-height: 1.4;
   max-height: 55vh;
   overflow: auto;
@@ -29,31 +30,31 @@
   outline: 2px solid @text-color-info;
   outline-offset: 2px;
 }
-.tidal-clock-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
-.tidal-clock-title { font-size: 15px; font-weight: 600; flex: 1; margin: 0; color: @text-color-highlight; }
+.tidal-clock-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 12px; }
+.tidal-clock-title { font-size: 14px; font-weight: 600; margin: 0; color: @text-color-highlight; }
 .tidal-clock-connection { font-size: 12px; color: @text-color; }
 .tidal-clock-connection.is-live { color: @text-color-success; }
 .tidal-clock-connection.is-warning { color: @text-color-warning; }
 
-.tidal-clock-metrics { display: flex; flex-wrap: wrap; gap: 16px 28px; margin: 12px 0; align-items: flex-start; }
+.tidal-clock-metrics { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 6px 0; align-items: flex-start; }
 .tidal-clock-group { min-width: 0; }
 .tidal-clock-live-group { flex: 0 1 auto; }
-.tidal-clock-arrangement-group { flex: 1 1 490px; }
+.tidal-clock-arrangement-group { flex: 1 1 430px; }
 .tidal-clock-group-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.tidal-clock-group-title { font-size: 13px; font-weight: 600; color: @text-color; margin-bottom: 4px; }
+.tidal-clock-group-title { font-size: 13px; font-weight: 600; color: @text-color; margin-bottom: 1px; }
 .tidal-clock-pass { font-size: 12px; color: @text-color; }
-.tidal-clock-values { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px 16px; }
+.tidal-clock-values { display: flex; flex-wrap: wrap; align-items: stretch; gap: 4px 8px; }
 .tidal-clock-metric {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   justify-content: center;
   flex: 1 1 auto;
-  min-width: 72px;
-  padding: 3px 4px;
+  min-width: 60px;
+  padding: 1px 3px;
   color: inherit;
   font: inherit;
-  line-height: 1.4;
+  line-height: 1.2;
   white-space: nowrap;
 }
 .tidal-clock-editable {
@@ -71,28 +72,31 @@
 .tidal-clock-editable:disabled { cursor: default; border-bottom-color: transparent; }
 .tidal-clock-caption { display: block; color: @text-color; font-size: 12px; }
 .tidal-clock-value-row { display: flex; align-items: baseline; gap: 4px; }
-.tidal-clock-value { color: @text-color-highlight; font-size: 23px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.tidal-clock-value { color: @text-color-highlight; font-size: 21px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .tidal-clock-suffix { color: @text-color; font-size: 12px; font-variant-numeric: tabular-nums; }
-.tidal-clock-rail { border-radius: 2px; height: 5px; background: @background-color-highlight; overflow: hidden; margin-top: 6px; }
+.tidal-clock-rail { border-radius: 2px; height: 4px; background: @background-color-highlight; overflow: hidden; margin-top: 3px; }
 .tidal-clock-progress { background: @text-color-success; height: 100%; width: 0%; }
 
 .tidal-clock-transport {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 20px;
+  gap: 4px 12px;
   align-items: center;
-  padding-top: 10px;
-  border-top: 1px solid @tool-panel-border-color;
+  flex: 1 1 auto;
+  justify-content: center;
 }
 .tidal-clock-controls { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
-.tidal-clock-nav { flex: 1 1 auto; }
+.tidal-clock-heading > .btn { margin-left: auto; }
+@container (max-width: 960px) {
+  .tidal-clock-transport { order: 1; flex-basis: 100%; justify-content: space-between; }
+}
 .tidal-clock-panel .btn { min-height: 26px; white-space: nowrap; }
 .tidal-clock-editor, .tidal-clock-confirm, .tidal-clock-settings-form {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin-top: 10px;
+  gap: 5px 8px;
+  margin: 6px 0;
 }
 .tidal-clock-confirm { border: 1px solid @text-color-warning; padding: 8px; border-radius: 3px; }
 .tidal-clock-confirm .tidal-clock-context { flex: 1 1 240px; color: @text-color-warning; }
@@ -111,7 +115,7 @@
 }
 .tidal-clock-input:disabled { opacity: 0.6; }
 .tidal-clock-context { font-size: 12px; color: @text-color; }
-.tidal-clock-status-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; }
+.tidal-clock-status-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 16px; }
 .tidal-clock-message { flex: 1 1 auto; font-size: 12px; color: @text-color; }
 .tidal-clock-message:empty { display: none; }
 .tidal-clock-message.is-warning { color: @text-color-warning; }
@@ -119,7 +123,8 @@
 .tidal-clock-message.is-success { color: @text-color-success; }
 .tidal-clock-message.is-pending { color: @text-color-info; }
 .tidal-clock-hint { color: @text-color; font-size: 12px; }
-.tidal-clock-settings { margin-top: 8px; }
-.tidal-clock-settings-summary { font-size: 12px; width: fit-content; cursor: pointer; color: @text-color; }
-.tidal-clock-settings-form { align-items: end; padding-bottom: 4px; }
+.tidal-clock-settings { margin-left: auto; }
+.tidal-clock-settings[open] { flex-basis: 100%; }
+.tidal-clock-settings-summary { font-size: 12px; width: fit-content; margin-left: auto; cursor: pointer; color: @text-color; }
+.tidal-clock-settings-form { align-items: end; margin-bottom: 0; }
 .tidal-clock-setting { display: flex; flex-direction: column; font-size: 12px; gap: 4px; margin: 0; }

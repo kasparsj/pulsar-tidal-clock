@@ -317,6 +317,7 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
       if (evidence) await new Promise(resolve => require('timers').setTimeout(resolve, 450));
       root.getBoundingClientRect();
       expect(root.scrollWidth).toBeLessThan(root.clientWidth + 2);
+      if (width === 1200) expect(root.scrollHeight).toBeLessThan(160);
       expect(Number.parseFloat(getComputedStyle(clock.values.elapsed).fontSize)).toBeGreaterThan(18);
       if (evidence) {
         fs.mkdirSync(evidence, { recursive: true });

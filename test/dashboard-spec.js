@@ -40,6 +40,26 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     workspace?.remove();
   });
 
+  it('logs each observed position or tempo once and keeps failures on the dashboard', () => {
+    const log = spyOn(console, 'log');
+    const observed = 'Observed requested Tidal position or tempo';
+    clock.navigation.section.next.click();
+    ack(writes[0].id, 'applied', observed);
+    clock.update();
+    expect(log).toHaveBeenCalledWith('[Tidal Clock]', observed);
+    expect(log.callCount).toBe(1);
+    expect(clock.message.textContent).toBe('');
+    clock.editButtons.bpm.click();
+    input('140');
+    ack(writes[1].id, 'applied', observed);
+    expect(log.callCount).toBe(2);
+    expect(clock.message.textContent).toBe('');
+    clock.resetButton.click();
+    ack(writes[2].id, 'rejected', 'Scheduler busy');
+    expect(clock.message.textContent).toBe('Scheduler busy');
+    expect(log.callCount).toBe(2);
+  });
+
   it('updates arrangement, progress and status together as the stream advances', () => {
     expect(clock.values.movement.textContent).toBe('2');
     const initialTime = clock.values.elapsed.textContent;
@@ -81,7 +101,7 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     expect(writes[0].value).toBe(200.5);
     update({ cycle: 200.5 });
     ack(writes[0].id, 'applied', 'Seek observed');
-    expect(clock.message.textContent).toBe('Seek observed');
+    expect(clock.message.textContent).toBe('');
     expect(clock.hint.textContent).toContain('Arrangement must contain');
     clock.editButtons.bpm.click();
     input('140');
@@ -95,7 +115,7 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     clock.update();
     expect(Array.from(workspace.querySelectorAll('.tidal-clock-arrow')).every(control => !control.disabled)).toBe(true);
     expect(clock.editButtons.elapsed.disabled).toBe(false);
-    expect(clock.hint.textContent).toContain('Select a value');
+    expect(clock.hint.textContent).toBe('');
   });
 
   it('edits with explicit apply, validates context shifts, waits for terminal ack', () => {
@@ -118,7 +138,7 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     ack(writes[0].id, 'applied', 'Tempo observed');
     expect(clock.pending).toBe(null);
     expect(clock.values.bpm.textContent).toBe('144');
-    expect(clock.message.textContent).toBe('Tempo observed');
+    expect(clock.message.textContent).toBe('');
     clock.editButtons.cycle.click();
     input('Infinity');
     expect(writes.length).toBe(1);
@@ -316,8 +336,30 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     expect(writes.length).toBe(0);
   });
 
+  it('toggles settings from the gear after Remaining without changing the clock', () => {
+    const root = clock.panel.getItem();
+    const gear = root.querySelector('.tidal-clock-settings-button');
+    const form = root.querySelector('#' + gear.getAttribute('aria-controls'));
+    expect(gear.parentElement.previousElementSibling.contains(clock.values.remaining)).toBe(true);
+    expect(gear.previousElementSibling).toBe(clock.pass);
+    expect(clock.pass.textContent).toBe('Pass 1');
+    update({ cycle: 960 });
+    expect(clock.pass.textContent).toBe('Pass 2');
+    expect(gear.getAttribute('aria-label')).toBe('Arrangement settings');
+    expect(form.hidden).toBe(true);
+    gear.focus();
+    expect(document.activeElement).toBe(gear);
+    gear.click();
+    expect(gear.getAttribute('aria-expanded')).toBe('true');
+    expect(form.hidden).toBe(false);
+    gear.click();
+    expect(gear.getAttribute('aria-expanded')).toBe('false');
+    expect(form.hidden).toBe(true);
+    expect(writes.length).toBe(0);
+  });
+
   it('does not rebase a focused settings draft onto an external saved change', () => {
-    clock.panel.getItem().querySelector('details').open = true;
+    clock.panel.getItem().querySelector('.tidal-clock-settings-button').click();
     const cycles = clock.settingInputs.cyclesPerSection;
     cycles.focus();
     expect(document.activeElement).toBe(cycles);
@@ -348,7 +390,7 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     expect(clock.hint.textContent).toBe(portConflict);
     expect(clock.message.textContent).toContain('unknown');
     update({ status: 'online', message: undefined });
-    expect(clock.hint.textContent).toContain('Select a value');
+    expect(clock.hint.textContent).toBe('');
     expect(clock.message.textContent).toContain('unknown');
   });
 
@@ -413,15 +455,23 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
       Object.assign(workspace.style, { position: 'fixed', inset: '0 auto auto 0', display: 'flex', visibility: 'visible', zIndex: '99999', height: '100vh' });
       win.showInactive();
     }
+    update({ cycle: 536.5 });
     for (const width of [1200, 620]) {
       win.setSize(width, 720);
       workspace.style.width = `${width - 30}px`;
       if (width === 620) {
-        root.querySelector('details').open = true;
+        root.querySelector('.tidal-clock-settings-button').click();
         clock.editButtons.elapsed.click();
       }
       if (evidence) await new Promise(resolve => require('timers').setTimeout(resolve, 450));
-      root.getBoundingClientRect();
+      const gear = root.querySelector('.tidal-clock-settings-button');
+      const remaining = clock.values.remaining.getBoundingClientRect();
+      const pass = clock.pass.getBoundingClientRect();
+      expect(pass.bottom).toBeLessThan(gear.getBoundingClientRect().top + 1);
+      const caption = clock.values.remaining.parentElement.previousElementSibling;
+      expect(Math.abs(pass.top - caption.getBoundingClientRect().top)).toBeLessThan(2);
+      expect(gear.getBoundingClientRect().left).toBeGreaterThan(remaining.right);
+      expect(gear.getBoundingClientRect().top).toBeLessThan(remaining.bottom);
       expect(root.scrollWidth).toBeLessThan(root.clientWidth + 2);
       if (width === 1200) expect(root.scrollHeight).toBeLessThan(160);
       expect(Number.parseFloat(getComputedStyle(clock.values.elapsed).fontSize)).toBeGreaterThan(18);
@@ -436,6 +486,8 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
         const label = clock.sectionPreview.getBoundingClientRect();
         expect(label.right).toBeLessThan(bar.right + 1);
         expect(label.bottom).toBeLessThan(bar.top + 1);
+        clock.rail.dispatchEvent(new MouseEvent('mouseleave'));
+        await new Promise(resolve => require('timers').setTimeout(resolve, 100));
         const image = await win.webContents.capturePage({ x: Math.floor(rect.left), y: Math.floor(rect.top), width: Math.floor(rect.width), height: Math.floor(rect.height) });
         expect(image.isEmpty()).toBe(false);
         fs.writeFileSync(path.join(evidence, `dashboard-${width}.png`), image.toPNG());
@@ -443,7 +495,6 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     }
     if (evidence) {
       clock.closeEditor(false);
-      root.querySelector('details').open = true;
       root.scrollTop = root.scrollHeight;
       await new Promise(resolve => require('timers').setTimeout(resolve, 450));
       const rect = root.getBoundingClientRect();

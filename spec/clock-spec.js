@@ -8,7 +8,7 @@ const shellQuote = value => "'" + value.replace(/'/g, "'\\''") + "'";
 
 describe('Tidal Clock with a local, silent GHCi stream', () => {
   const dispatch = index => atom.commands.dispatch(atom.views.getView(atom.workspace), menu[index].command);
-  let clock, repl, fixture, originalRoot, firstSequence, registration, commandId, output = '';
+  let clock, repl, fixture, originalRoot, firstSequence, registration, commandId, origin, output = '';
   const apply = (field, value) => {
     clock.editButtons[field].click();
     clock.editorInput.value = value;
@@ -16,6 +16,26 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
     expect(clock.pending).toBeTruthy();
     commandId = clock.pending.id;
   };
+  const setLength = value => {
+    const gear = clock.panel.getItem().querySelector('.tidal-clock-settings-button');
+    if (gear.getAttribute('aria-expanded') !== 'true') gear.click();
+    clock.lengthInput.value = value;
+    clock.lengthInput.dispatchEvent(new Event('input'));
+    clock.applySettings();
+    expect(atom.config.get('pulsar-tidal-clock.setLength')).toBe(value);
+    gear.click();
+  };
+  const setSection = value => {
+    const gear = clock.panel.getItem().querySelector('.tidal-clock-settings-button');
+    if (gear.getAttribute('aria-expanded') !== 'true') gear.click();
+    clock.sectionInput.value = String(value);
+    clock.sectionInput.dispatchEvent(new Event('input'));
+    clock.applySettings();
+    expect(atom.config.get('pulsar-tidal-clock.cyclesPerSection')).toBe(value);
+    gear.click();
+  };
+  const expectSection = size => expect(clock.values.section.textContent)
+    .toBe(String(Math.floor(Math.max(0, clock.snapshot.cycle) / size) + 1));
   const applied = () => clock.snapshot?.ack?.id === commandId && clock.snapshot.ack.status === 'applied' && !clock.pending;
 
   beforeEach(() => {
@@ -52,7 +72,9 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
       expect(clock.tile).toBeFalsy();
     });
     waitsForPromise(() => {
-      const pkg = atom.packages.loadPackage(path.resolve(__dirname, '../../tidalcycles'));
+      const sibling = path.resolve(__dirname, '../../tidalcycles');
+      const pkg = atom.packages.loadPackage(fs.existsSync(path.join(sibling, 'package.json'))
+        ? sibling : path.join(os.homedir(), '.pulsar/packages/tidalcycles'));
       atom.config.set('tidalcycles.bootTidalPath', path.join(__dirname, 'BootTidal.hs'));
       atom.config.set('tidalcycles.ghciPath', path.join(fixture, 'ghci'));
       atom.config.set('tidalcycles.ghciWorkingDirectory', fixture);
@@ -91,12 +113,30 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
       expect(clock.snapshot.link).toBe(false);
       expect(clock.snapshot.beatsPerCycle).toBe(4);
       expect(fs.existsSync(registration)).toBe(true);
+      expect(clock.rail.getAttribute('role')).toBe('progressbar');
+      expect(clock.values.target.textContent).toBe('05:00');
+      expect(clock.sectionInput.value).toBe('8');
+      expectSection(8);
+      expect(clock.livePosition.seconds).toBeLessThan(2);
+      origin = clock.startedAt;
+      setLength('00:01');
     });
     waitsFor(() => clock.snapshot.sequence > firstSequence, 'second live update', 3000);
+    waitsFor(() => clock.livePosition?.seconds > 1, 'real timed set reaches overtime', 5000);
+    runs(() => {
+      expect(clock.livePosition.progress).toBe(1);
+      expect(clock.livePosition.remainingSeconds).toBe(0);
+      expect(clock.livePosition.overtimeSeconds).toBeGreaterThan(0);
+      expect(clock.startedAt).toBe(origin);
+      expect(clock.pending).toBe(null);
+      expect(clock.hushButton.disabled).toBe(false);
+      setLength('05:00');
+    });
     runs(() => apply('bpm', '128'));
     waitsFor(() => applied(), 'real Tidal BPM acknowledgement', 13000);
     runs(() => {
       expect(Number(clock.values.bpm.textContent)).toBe(128);
+      expect(clock.startedAt).toBe(origin);
       repl.ghci.writeLine('streamGetBPM tidal >>= \\b -> putStrLn ("TEST_BPM " ++ show (realToFrac b :: Double))');
       // Submit the next command immediately after the terminal ack, with no UI delay.
       apply('cycle', '160');
@@ -106,7 +146,20 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
     runs(() => {
       expect(clock.snapshot.cycle).toBeGreaterThan(159);
       expect(clock.snapshot.cycle).toBeLessThan(162);
-      expect(clock.values.movement.textContent).toBe('2');
+      expectSection(8);
+      expect(clock.startedAt).toBe(origin);
+      expect(clock.livePosition.seconds).toBeLessThan(60);
+      setLength('200');
+      expect(clock.rail.getAttribute('role')).toBe('slider');
+      expect(clock.values.target.textContent).toBe('200 cycles');
+      expect(clock.livePosition.progress).toBeGreaterThan(0.79);
+      expect(clock.livePosition.progress).toBeLessThan(0.82);
+      expect(clock.livePosition.totalSeconds).toBe(375);
+      expectSection(8);
+      setSection(16);
+      expectSection(16);
+      expect(clock.pending).toBe(null);
+      expect(clock.startedAt).toBe(origin);
       repl.ghci.writeLine('streamGetnow tidal >>= \\c -> putStrLn ("TEST_CYCLE " ++ show (realToFrac c :: Double))');
     });
     waitsFor(() => /TEST_CYCLE [\d.]+/.test(output), 'independent GHCi cycle sample', 5000);
@@ -114,6 +167,53 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
       const realCycle = Number(/TEST_CYCLE ([\d.]+)/.exec(output)[1]);
       expect(realCycle).toBeGreaterThan(159);
       expect(realCycle).toBeLessThan(164);
+    });
+    waitsFor(() => clock.snapshot?.cycle > 160.1, 'sample in current section before adjacent seek', 5000);
+    runs(() => {
+      const next = clock.panel.getItem().querySelector('[aria-label="Next section"]');
+      expect(next.disabled).toBe(false);
+      next.click();
+      expect(clock.pending).toBeTruthy();
+      commandId = clock.pending.id;
+    });
+    waitsFor(() => applied(), 'real adjacent-section seek acknowledgement', 13000);
+    runs(() => {
+      expect(clock.snapshot.cycle).toBeGreaterThan(175);
+      expect(clock.snapshot.cycle).toBeLessThan(178);
+      expectSection(16);
+      expect(clock.startedAt).toBe(origin);
+      clock.rail.dispatchEvent(new KeyboardEvent('keydown', { key: 'End' }));
+      expect(clock.pending).toBeTruthy();
+      commandId = clock.pending.id;
+    });
+    waitsFor(() => applied(), 'real cycle rail endpoint seek acknowledgement', 13000);
+    waitsFor(() => clock.snapshot?.cycle > 200, 'real cycle set continues into overtime', 5000);
+    runs(() => {
+      expect(clock.livePosition.progress).toBe(1);
+      expect(clock.livePosition.remainingSeconds).toBe(0);
+      expect(clock.livePosition.overtimeSeconds).toBeGreaterThan(0);
+      expectSection(16);
+      expect(clock.startedAt).toBe(origin);
+      clock.hushButton.click();
+      expect(clock.pending).toBeTruthy();
+      commandId = clock.pending.id;
+    });
+    waitsFor(() => applied(), 'real Tidal Hush acknowledgement', 13000);
+    runs(() => {
+      expect(clock.startedAt).toBe(origin);
+      setLength('05:00');
+      expect(clock.startedAt).toBe(origin);
+      clock.resetButton.click();
+      expect(clock.pending).toBeTruthy();
+      commandId = clock.pending.id;
+    });
+    waitsFor(() => applied(), 'real dashboard Reset acknowledgement', 13000);
+    runs(() => {
+      expect(clock.startedAt).toBeGreaterThan(origin);
+      expect(clock.livePosition.seconds).toBeLessThan(2);
+      expect(clock.snapshot.cycle).toBeLessThan(2);
+      expect(clock.values.section.textContent).toBe('1');
+      origin = clock.startedAt;
       dispatch(1);
       expect(clock.tile).toBeFalsy();
       expect(clock.panel).toBeFalsy();
@@ -125,6 +225,11 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
     waitsFor(() => clock.snapshot?.status === 'online', 'restarted clock', 10000);
     runs(() => {
       expect(path.join(fixture, 'ipc', clock.snapshot.session)).not.toBe(registration);
+      expect(clock.startedAt).toBeGreaterThan(origin);
+      expect(clock.livePosition.seconds).toBeLessThan(2);
+      expect(clock.values.target.textContent).toBe('05:00');
+      expect(clock.sectionInput.value).toBe('16');
+      expectSection(16);
       repl.ghci.writeLine(':quit');
     });
     waitsFor(() => !clock.timer && !clock.tile && !clock.panel, 'cleanup after session exit', 5000);

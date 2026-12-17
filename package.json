@@ -1,7 +1,7 @@
 {
   "name": "pulsar-tidal-clock",
   "version": "0.1.0",
-  "description": "Live TidalCycles performance clock with editable position, tempo and arrangement controls",
+  "description": "Live TidalCycles performance clock with editable position, tempo and set length",
   "main": "./lib/main",
   "engines": {
     "atom": ">=1.0.0"
@@ -14,23 +14,19 @@
     }
   },
   "configSchema": {
+    "setLength": {
+      "type": "string",
+      "default": "05:00",
+      "title": "Set length",
+      "description": "Enter MM:SS for elapsed time or a whole number of cycles."
+    },
     "cyclesPerSection": {
       "type": "integer",
-      "default": 16,
+      "default": 8,
       "minimum": 1,
-      "maximum": 1000000
-    },
-    "sectionsPerMovement": {
-      "type": "integer",
-      "default": 10,
-      "minimum": 1,
-      "maximum": 1000000
-    },
-    "movements": {
-      "type": "integer",
-      "default": 6,
-      "minimum": 1,
-      "maximum": 1000000
+      "maximum": 1000000,
+      "title": "Cycles per section",
+      "description": "Number of absolute Tidal cycles in each colored section."
     }
   },
   "repository": "https://github.com/kasparsj/pulsar-tidal-clock.git"

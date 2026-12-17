@@ -1,10 +1,10 @@
 # Pulsar Tidal Clock
 
-Track tempo, cycle, beat and set position above the editor in [Pulsar](https://pulsar-edit.dev/). The dashboard reads your active [TidalCycles](https://tidalcycles.org/) GHCi stream and lets you change tempo or jump to another part of your set.
+Track tempo, cycle, beat, section and performance time above the editor in [Pulsar](https://pulsar-edit.dev/). The dashboard reads your active [TidalCycles](https://tidalcycles.org/) GHCi stream and lets you change tempo or jump to another part of your set.
 
-![Pulsar Tidal Clock showing movement 4 of 6, section 4 of 10 and a color-coded progress bar](docs/dashboard.png)
+![Pulsar Tidal Clock showing a 05:00 set length, section 9 with previous and next chevrons, 02:12 elapsed, 02:48 remaining, and a colored progress bar with cycle separators](docs/dashboard.png)
 
-*Dashboard preview with a simulated stream at 128 BPM. The white line marks the current position. Dimmer colors show what’s ahead.*
+*Captured in Pulsar with a simulated clock at 128 BPM and eight cycles per section.*
 
 ## Install from GitHub
 
@@ -25,36 +25,38 @@ Reload Pulsar. No edits to `BootTidal.hs` are needed. The clock expects a stream
 
 After replacing the old clock package, remove any old `:script …/clock.tidal` startup line before your next ordinary Tidal boot. This version starts only from the menu. If Tidal is restarted or exits, the old clock closes automatically. Choose Start Clock again in the new session.
 
-## Navigate the set
+## Set length and progress
 
-- **Movement and Section arrows** jump to the start of the previous or next movement or section. Movement arrows stay within the current pass. Section arrows stay within the current movement. Each pair disappears at 1/1, and each arrow is disabled at its end of the range.
-- **Click the progress bar** to jump to a cycle in the current pass. With the bar focused, use the arrow keys to move one cycle or Home and End to jump to the first or last cycle.
+Click the gear beside **Remaining** and enter a set length and **Cycles per section**. Choose **Apply settings** to save them in Pulsar. The defaults are `05:00` (five minutes) and eight cycles per section. Section size accepts whole numbers from 1 to 1,000,000.
 
-| Arrangement | Colors | Dividers | Hover label |
-| --- | --- | --- | --- |
-| Multiple movements | Movements | Sections | Section within the movement |
-| One movement | Sections | Bars | Bar within the section |
+| Enter | Meaning | Progress bar |
+| --- | --- | --- |
+| `05:00` | Positive duration in minutes and seconds (MM:SS) | Read-only elapsed time |
+| `200` | Positive whole number of cycles (up to 1,000,000,000) | Seek to an absolute cycle |
 
-**With Ableton Link**, the arrows and progress bar seek without confirmation and can affect peers. When Link is enabled at startup, manual tempo edits, position edits and **Reset cycle** require confirmation. The Link label reflects the startup configuration. The clock cannot detect later changes to Link enablement.
+**Time mode** measures elapsed time from the first online clock sample, even when you attach to a stream already playing. Tempo changes, musical seeks, Hush and dashboard visibility do not interrupt the timer. If the same bridge session reconnects, elapsed time includes the connection gap. Stopping and starting the clock or connecting to a new session starts a new timer.
+
+**Cycle mode** measures the absolute Tidal cycle from zero. Elapsed and remaining seconds are estimates based on the current BPM and beats per cycle. For example, 200 cycles at 128 BPM and four beats per cycle take an estimated 6:15. Changing tempo updates the estimates while preserving the target cycle. Click the progress bar to seek, or focus it and use the arrow keys to step one cycle at a time. Home seeks to cycle zero and End seeks to the target cycle.
+
+The same bar shows both set progress and musical structure. The white playhead marks progress, six repeating colors identify sections, and thin dividers mark individual cycles. Completed progress appears bright and the remaining portion is dimmed. Cycle mode keeps the colors and dividers fixed to absolute cycles from zero to the set target, including any partial final section. Time mode projects cycles around the real elapsed playhead using the current BPM and meter. Tempo changes resize the bands and musical seeks shift them. The projected colors reflect the current tempo across the whole bar, so they do not record past tempos. Projected time before cycle zero is neutral. Dense bars omit cycle dividers or use a neutral section color when they cannot fit legibly.
+
+At the target in either mode, the bar is full and Remaining reaches 00:00. After the target, Overtime displays the excess duration and the bar stays full. Playback continues until you explicitly act.
+
+You can change the target, section size or mode during a set. Settings changes preserve both the current musical position and the original timer, so returning to time mode restores elapsed time since the original start or last acknowledged reset. Settings can also be saved while the clock is offline. An invalid saved length disables set progress and section navigation while retaining available live BPM, Cycle, Beat, Reset cycle and Hush controls. An invalid section size disables section navigation and colored bands, leaving set timing and cycle-bar seeking available. Correct the relevant setting to restore the missing display or controls. If saved settings change while you are editing, review your draft and apply again.
 
 ## Edit values and control playback
 
-**BPM**, **Cycle** and **Beat** come from Tidal. The clock displays whole cycles and uses the stream’s meter for beats. The cycle can briefly be negative around a reset or before the starting beat. The arrangement begins at zero.
+**BPM**, **Cycle** and **Beat** come from Tidal. The clock displays whole cycles and uses the stream’s meter for beats. The cycle can briefly be negative around a reset or before the starting beat. **Section** shows the current section based on the absolute cycle, starting with section 1 at cycle zero. With the default size, cycles 0–7 belong to section 1 and cycles 8–15 to section 2. Section numbers continue into overtime.
 
-Select BPM, Cycle, Movement, Section, Bar in section or Set position to edit. Enter the value and choose **Apply**, or press Enter. Press Escape or Cancel to discard the edit. The bridge validates the request against the current stream and the display changes when Tidal reports the result. Live updates cannot overwrite an open edit. If its session, timing or arrangement context changes, review the updated context and explicitly apply again.
+Select **BPM** or **Cycle** to edit. Enter the value and choose **Apply**, or press Enter. Press Escape or Cancel to discard the edit. The bridge validates the request against the current stream and the display changes when Tidal reports the result. Live updates cannot overwrite an open edit. If its session or relevant timing context changes, review the updated context and explicitly apply again.
 
-- **BPM** accepts a number from 20 to 999, and changes Tidal's live tempo.
-- **Cycle** accepts an absolute cycle from 0 to 1,000,000,000, including fractional cycles.
-- **Movement, Section, Bar in section** use one-based indices. An edit preserves the current pass and the other position indices captured when the edit opened. The editor displays those retained indices.
-- **Set position** accepts `MM:SS` within the current arrangement pass using sampled BPM and beats per cycle. The server receives the corresponding absolute cycle, including fractions. Time represents musical position at the current tempo.
-- **Reset cycle** requests cycle zero. Patterns continue on the new clock position.
-- **Hush** replaces active Tidal patterns with silence. It does not reset the clock, and already scheduled events or sounding tails may continue. To resume musical patterns, evaluate them again. The existing TidalCycles hush command is still available for urgent use during a pending dashboard request.
+- **BPM** accepts a number from 20 to 999 and changes Tidal's live tempo.
+- **Cycle** accepts an absolute cycle from 0 to 1,000,000,000, including fractional cycles. Use it to seek in either mode.
+- **Previous section** and **Next section**, the chevrons beside Section, seek to the beginning of the adjacent section in either mode. Previous is disabled in section 1. In cycle mode, Next is disabled when the adjacent section would start at or beyond the set target. In overtime, Previous still steps back one section. Time mode allows Next within the absolute transport limit, and section seeks leave the elapsed timer running.
+- **Reset cycle** requests cycle zero and restarts the elapsed timer once the dashboard receives the matching successful acknowledgement. Patterns continue on the new clock position. Ordinary seeks to cycle zero, including via the progress bar, leave the elapsed timer running. If Reset is rejected or its outcome is uncertain, the existing timer continues.
+- **Hush** replaces active Tidal patterns with silence. Already scheduled events or sounding tails may continue. To resume musical patterns, evaluate them again. The existing TidalCycles hush command is still available for urgent use during a pending dashboard request.
 
-## Arrangement settings
-
-Click the gear under the pass number beside **Remaining** to edit cycles per section, sections per movement and movements. Apply saves them through Pulsar's package settings, including while the clock is offline. Each must be a positive whole number up to 1,000,000; the total arrangement may contain at most 1,000,000,000 cycles. These settings change only the arrangement model and never seek or change tempo automatically. If saved settings produce an invalid arrangement, the live BPM, cycle and beat remain visible, and BPM, cycle, Reset and Hush controls remain usable. Correct the arrangement settings to restore derived position fields and navigation.
-
-The default arrangement has 16 cycles per section, 10 sections per movement and 6 movements. At 128 BPM and 4 beats per cycle, a cycle takes 1.875 seconds, a section takes 30 seconds, a movement takes 5 minutes, and 960 cycles make one 30-minute pass. Actual time uses your current Tidal tempo and meter. After a pass boundary, arrangement values wrap and the pass number increments while the absolute cycle continues.
+**With Ableton Link**, the section chevrons in either mode and the cycle-mode progress bar seek without confirmation and can affect peers. When Link is enabled at startup, manual BPM and Cycle edits and **Reset cycle** require confirmation. The Link label reflects the startup configuration. The clock cannot detect later changes to Link enablement.
 
 ## Connection and recovery
 
@@ -76,12 +78,36 @@ Replace `token` with the exact launch token from the registration name. Do not r
 
 The clock uses the TidalCycles package's internal GHCi interface. The integration tests use macOS Pulsar 1.131.1 and tidalcycles 4.3.0 with Tidal 1.10.1.
 
-With `tidalcycles` installed beside this package and Tidal available to GHCi, run the integration test from the package directory:
+With `tidalcycles` installed and Tidal available to GHCi, run these checks from the package directory.
 
 ```sh
-pulsar --test spec
 node --test test/*.test.js
+pulsar --test spec
 pulsar --test test/dashboard-spec.js
 ```
 
-The `spec` integration test boots a silent stream with no OSC targets or Link synchronization, uses a disposable IPC directory, and launches GHCi with `-ignore-dot-ghci`. It checks live tempo and seek commands, manual Start and Stop, selected-session identity, and teardown when GHCi exits. The separate dashboard renderer fixture uses a simulated bridge. Both use the Pulsar spec runner's disposable configuration. Check live playback, SuperDirt sound tails and Link peer timing separately in your rehearsal setup.
+The `spec` integration test boots a silent stream with no OSC targets or Link synchronization, uses a disposable IPC directory, and launches GHCi with `-ignore-dot-ghci`. It checks both set length modes, configurable section sizes, live tempo and section seeks, Reset cycle and Hush acknowledgements, manual Start and Stop, and teardown when GHCi exits. The separate dashboard renderer fixture uses a simulated bridge to exercise timing, settings, controls, recovery and responsive layout. Both use the Pulsar spec runner's disposable configuration. Check live playback, SuperDirt sound tails and Link peer timing separately in your rehearsal setup.
+
+### Rehearse a local checkout on macOS
+
+From the checkout directory, launch a separate Pulsar profile with the installed TidalCycles package and this checkout linked into it. The temporary profile and private IPC directory keep the installed clock and its settings separate.
+
+```sh
+(
+  profile="$(mktemp -d)" &&
+    mkdir "$profile/packages" &&
+    ln -s "$PWD" "$profile/packages/pulsar-tidal-clock" &&
+    ln -s "$HOME/.pulsar/packages/tidalcycles" "$profile/packages/tidalcycles" &&
+    ATOM_HOME="$profile" TIDAL_PULSAR_CLOCK_DIR="$profile/ipc" \
+      /Applications/Pulsar.app/Contents/MacOS/Pulsar --user-data-dir="$profile/data" --new-window
+)
+```
+
+This recipe assumes Pulsar is installed in Applications and TidalCycles in the default package directory. If needed, set the GHCi and boot file paths in the temporary profile. Use the silent test boot file `spec/BootTidal.hs` for a first rehearsal.
+
+1. Boot the rehearsal stream, then start the clock. With `05:00` and eight cycles per section selected, check that the colored sections and cycle dividers are visible. Edit BPM, seek a Cycle, use both section chevrons, and close and reopen the dashboard. Elapsed time should keep increasing while the bands update around the playhead.
+2. Apply a short time target and allow it to run into overtime. Switch to a cycle target of 17 and keep eight cycles per section. Check the shorter final section, change BPM, and seek with the bar and section chevrons. The colors should stay fixed while the time estimates change. Previous should be disabled in section 1 and Next in section 3. Let playback continue past the target, then change the section size and confirm that the musical position stays the same.
+3. Switch back to time mode. Check that the original elapsed timer has been retained, then use **Reset cycle** and confirm it returns to zero after acknowledgement. Check Hush separately.
+4. Stop the clock, then quit the rehearsal Tidal stream and Pulsar window.
+
+For audible rehearsal, use your performance boot configuration and an isolated audio environment. Test real audio, sound tails and any intended Link peers before a performance.

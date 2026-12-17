@@ -168,10 +168,16 @@
   background: #fff;
 }
 
+@section-arrow-width: 18px;
 .tidal-clock-stepper { display: flex; align-items: flex-end; flex: 1 1 auto; }
 .tidal-clock-stepper .tidal-clock-metric { flex: 0 0 auto; min-width: 0; align-self: stretch; align-items: center; }
+.tidal-clock-stepper .tidal-clock-caption {
+  align-self: flex-start;
+  position: relative;
+  left: (1px - @section-arrow-width);
+}
 .tidal-clock-arrow {
-  width: 18px;
+  width: @section-arrow-width;
   height: 26px;
   padding: 0;
   background: transparent;

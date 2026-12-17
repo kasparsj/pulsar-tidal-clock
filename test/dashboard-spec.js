@@ -6,13 +6,18 @@ const clock = require('../lib/main');
 // Run through Pulsar's isolated spec runner with a synthetic bridge. This test
 // deliberately never calls the real GHCi start/stop methods or reads a live bridge.
 describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
-  let snapshot, writes, style, workspace, selectedSession;
+  let log, snapshot, writes, style, workspace, selectedSession;
   const session = { process: { stdin: { writable: true }, killed: false, exitCode: null, signalCode: null }, writeLine() {} };
   const input = value => { clock.editorInput.value = value; clock.editorForm.dispatchEvent(new Event('submit', { cancelable: true })); };
   const update = patch => { snapshot = { ...snapshot, ...patch }; clock.update(); };
+  const expectLogged = text => {
+    const messages = log.argsForCall.filter(([tag]) => tag === '[Tidal Clock]').map(([, message]) => message);
+    expect(messages.join('\n')).toContain(text);
+  };
   const ack = (id, status, message) => update({ ack: { id, status, message } });
 
   beforeEach(() => {
+    log = spyOn(console, 'log');
     writes = [];
     selectedSession = session;
     snapshot = { status: 'online', session: 'fixture-a', sequence: 10, cycle: 172.5, bpm: 128, beatsPerCycle: 4, link: false, ack: { id: '', status: 'none', message: '' } };
@@ -40,24 +45,30 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     workspace?.remove();
   });
 
-  it('logs each observed position or tempo once and keeps failures on the dashboard', () => {
-    const log = spyOn(console, 'log');
+  it('logs command progress and outcomes once without displaying status messages', () => {
     const observed = 'Observed requested Tidal position or tempo';
     clock.navigation.section.next.click();
     ack(writes[0].id, 'applied', observed);
     clock.update();
     expect(log).toHaveBeenCalledWith('[Tidal Clock]', observed);
-    expect(log.callCount).toBe(1);
-    expect(clock.message.textContent).toBe('');
+    expect(log).toHaveBeenCalledWith('[Tidal Clock]', 'Command sent. Waiting for Tidal confirmation.');
+    expect(log.callCount).toBe(2);
     clock.editButtons.bpm.click();
     input('140');
     ack(writes[1].id, 'applied', observed);
-    expect(log.callCount).toBe(2);
-    expect(clock.message.textContent).toBe('');
+    expect(log.callCount).toBe(4);
     clock.resetButton.click();
     ack(writes[2].id, 'rejected', 'Scheduler busy');
-    expect(clock.message.textContent).toBe('Scheduler busy');
-    expect(log.callCount).toBe(2);
+    expect(log).toHaveBeenCalledWith('[Tidal Clock]', 'Scheduler busy');
+    clock.hushButton.click();
+    const hush = 'Hush applied; sounding tails may continue';
+    ack(writes[3].id, 'applied', hush);
+    clock.update();
+    expect(log).toHaveBeenCalledWith('[Tidal Clock]', hush);
+    expect(log.callCount).toBe(8);
+    const root = clock.panel.getItem();
+    expect(root.textContent).not.toContain(hush);
+    expect(root.querySelector('.tidal-clock-status-row')).toBe(null);
   });
 
   it('updates arrangement, progress and status together as the stream advances', () => {
@@ -86,7 +97,7 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     expect(clock.suffixes.beat.textContent).toBe('/ 4');
     expect(clock.values.movement.textContent).toBe('—');
     expect(clock.toggle.textContent).toContain('C172');
-    expect(clock.hint.textContent).toContain('Arrangement must contain');
+    expectLogged('Arrangement must contain');
     expect(Array.from(workspace.querySelectorAll('.tidal-clock-arrow')).every(control => control.disabled)).toBe(true);
     expect(clock.editButtons.movement.disabled).toBe(true);
     expect(clock.editButtons.elapsed.disabled).toBe(true);
@@ -101,8 +112,7 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     expect(writes[0].value).toBe(200.5);
     update({ cycle: 200.5 });
     ack(writes[0].id, 'applied', 'Seek observed');
-    expect(clock.message.textContent).toBe('');
-    expect(clock.hint.textContent).toContain('Arrangement must contain');
+    expectLogged('Arrangement must contain');
     clock.editButtons.bpm.click();
     input('140');
     expect(writes[1].action).toBe('bpm');
@@ -115,7 +125,7 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     clock.update();
     expect(Array.from(workspace.querySelectorAll('.tidal-clock-arrow')).every(control => !control.disabled)).toBe(true);
     expect(clock.editButtons.elapsed.disabled).toBe(false);
-    expect(clock.hint.textContent).toBe('');
+    expect(clock.lastHint).toBe('');
   });
 
   it('edits with explicit apply, validates context shifts, waits for terminal ack', () => {
@@ -126,7 +136,7 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     update({ bpm: 130 });
     input('144');
     expect(writes.length).toBe(0);
-    expect(clock.message.textContent).toContain('context changed');
+    expectLogged('context changed');
     input('144');
     expect(writes[0].action).toBe('bpm');
     expect(writes[0].value).toBe(144);
@@ -138,7 +148,6 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     ack(writes[0].id, 'applied', 'Tempo observed');
     expect(clock.pending).toBe(null);
     expect(clock.values.bpm.textContent).toBe('144');
-    expect(clock.message.textContent).toBe('');
     clock.editButtons.cycle.click();
     input('Infinity');
     expect(writes.length).toBe(1);
@@ -270,7 +279,7 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     expect(writes[1].action).toBe('hush');
     update({ status: 'offline' });
     expect(clock.pending).toBe(null);
-    expect(clock.message.textContent).toContain('unknown');
+    expectLogged('unknown');
     expect(clock.hushButton.disabled).toBe(true);
     update({ status: 'online', session: 'fixture-b', ack: { id: '', status: 'none', message: '' } });
     expect(writes.length).toBe(2);
@@ -312,7 +321,7 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     expect(clock.editorForm.hidden).toBe(false);
     expect(clock.editorInput.value).toBe('00:30');
     expect(clock.editorContext.textContent).toContain('64 BPM');
-    expect(clock.message.textContent).toContain('context changed');
+    expectLogged('context changed');
     input('00:30');
     expect(clock.confirmText.textContent).toContain('cycle 8');
     clock.confirmButton.click();
@@ -371,27 +380,30 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     cycles.dispatchEvent(new Event('input'));
     clock.applySettings();
     expect(atom.config.get('pulsar-tidal-clock.cyclesPerSection')).toBe(12);
-    expect(clock.message.textContent).toContain('Saved settings changed');
+    expectLogged('Saved settings changed');
     clock.applySettings();
     expect(atom.config.get('pulsar-tidal-clock.cyclesPerSection')).toBe(8);
   });
 
-  it('shows actionable recovery without replacing an unknown command outcome', () => {
+  it('logs recovery details once per change alongside unknown command outcomes', () => {
     clock.resetButton.click();
     update({ status: 'offline', message: 'Clock worker stopped. Stop Clock and Start Clock.' });
-    expect(clock.message.textContent).toContain('unknown');
-    expect(clock.hint.textContent).toContain('Clock worker stopped');
+    expectLogged('unknown');
+    expectLogged('Clock worker stopped');
     update({ status: 'conflict', message: 'Another session owns the clock.' });
-    expect(clock.hint.textContent).toContain('Another session owns');
+    expectLogged('Another session owns');
     expect(clock.connection.textContent).toBe('Clock conflict');
     const portConflict = 'Tidal Clock conflict: Tidal could not open control listener port 6010. Resolve that port conflict, reboot TidalCycles and Start Clock again.';
     update({ status: 'conflict', message: portConflict });
     expect(clock.connection.textContent).toBe('Clock conflict');
-    expect(clock.hint.textContent).toBe(portConflict);
-    expect(clock.message.textContent).toContain('unknown');
+    expect(log).toHaveBeenCalledWith('[Tidal Clock]', portConflict);
+    const count = log.callCount;
+    clock.update();
     update({ status: 'online', message: undefined });
-    expect(clock.hint.textContent).toBe('');
-    expect(clock.message.textContent).toContain('unknown');
+    expect(log.callCount).toBe(count);
+    update({ status: 'conflict', message: portConflict });
+    expect(log.callCount).toBe(count + 1);
+    expect(log.mostRecentCall.args).toEqual(['[Tidal Clock]', portConflict]);
   });
 
   it('validates, saves and reloads local settings in the isolated atom environment', () => {
@@ -441,7 +453,7 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     clock.pending.since = Date.now() - 15001;
     clock.update();
     expect(clock.pending).toBe(null);
-    expect(clock.message.textContent).toContain('unknown');
+    expectLogged('unknown');
     expect(writes.length).toBe(1);
   });
 

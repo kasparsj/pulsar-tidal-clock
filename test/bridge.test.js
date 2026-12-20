@@ -145,6 +145,7 @@ test('setLength publishes only valid edits and distinguishes repeat calls', {tim
   const f = ghci();
   const first = await ready(f);
   assert.equal(first.lengthEdit, undefined);
+  f.command('default (Pattern String, Integer, Double)');
   f.command('setLength "5:00"');
   await until(() => f.bridge.read().lengthEdit?.value === '5:00');
   for (const invalid of ['00:00', '2:60', '0', '1000000001', '1.5', '10\n20']) {
@@ -157,6 +158,11 @@ test('setLength publishes only valid edits and distinguishes repeat calls', {tim
   f.command('setLength "200"');
   await until(() => f.bridge.read().lengthEdit?.value === '200');
   assert.equal(f.bridge.read().lengthEdit.revision, 3);
+  for (const invalid of ['0', '(-1)', '1000000001']) f.command('setLength ' + invalid);
+  f.command('setLength 320');
+  await until(() => f.bridge.read().lengthEdit?.value === '320');
+  assert.equal(f.bridge.read().lengthEdit.revision, 4);
+  assert.equal(f.child.output.match(/setLength expects/g)?.length, 9);
 });
 
 test('section patterns are evaluated in time order before publication, independently of length', {timeout: 15000}, async t => {

@@ -63,13 +63,13 @@ After **Start Clock**, you can also evaluate these commands in a `.tidal` file:
 
 ```haskell
 setLength "05:00"  -- five minutes at the current tempo
-setLength "200"    -- 200 cycles
+setLength 320      -- 320 cycles
 
 setCyclesPerSection 8             -- every section lasts eight cycles
 setCyclesPerSection "8 16 8 32"   -- repeat these four sizes
 ```
 
-Use quotes for both `setLength` formats. The clock saves length and section edits independently in Pulsar on its next update. You can edit either again from the gear or your file. If you just changed `setcps`, wait for the new BPM to appear before setting a duration.
+Use a whole number for cycles or quote a duration such as `"05:00"`. Quoted cycle counts like `setLength "200"` also work. The clock saves length and section edits independently in Pulsar on its next update. You can edit either again from the gear or your file. If you just changed `setcps`, wait for the new BPM to appear before setting a duration.
 
 In **Cycles per section**, enter `8` or a space-separated list like `8 16 8 32` without quotes. Choose **Apply settings**. The colored bands show how long each section lasts.
 

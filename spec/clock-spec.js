@@ -198,7 +198,7 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
       expect(clock.startedAt).toBe(origin);
       expect(clock.livePosition.seconds).toBeGreaterThan(298);
       expect(performance.now() - origin).toBeLessThan(60000);
-      repl.ghci.writeLine('setLength "200"');
+      repl.ghci.writeLine('setLength 200');
     });
     waitsFor(() => clock.span === 200, 'cycle length from Tidal', 5000);
     runs(() => {

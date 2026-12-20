@@ -11,6 +11,7 @@ import qualified Data.Char as PulsarChar
 import qualified Data.IORef as PulsarRef
 import qualified Data.List as PulsarList
 import qualified Data.Maybe as PulsarMaybe
+import qualified Data.String as PulsarString
 import qualified Data.Time.Clock.POSIX as PulsarTime
 import qualified GHC.Clock as PulsarMonotonic
 import qualified Sound.Tidal.Clock as PulsarClock
@@ -336,7 +337,7 @@ let pulsarMillis :: IO Integer
             PulsarMonad.unless (ok && not (null workers)) (ioError (userError ("Start a single active Tidal Clock before calling " ++ label)))
             PulsarRef.atomicModifyIORef' ref (\(revision,_) -> ((revision+1,text),()))
           editLength raw = case pulsarLength raw of
-            Nothing -> ioError (userError "setLength expects a positive MM:SS duration or 1–1000000000 cycles, e.g. \"05:00\" or \"200\"")
+            Nothing -> ioError (userError "setLength expects a positive MM:SS duration or 1–1000000000 cycles, e.g. \"05:00\" or 320")
             Just text -> publishEdit "setLength" lengthEdit text
           editSections :: PulsarTidal.Pattern Int -> IO ()
           editSections pat = do
@@ -377,4 +378,28 @@ let pulsarMillis :: IO Integer
 
 :}
 
-(setLength,setCyclesPerSection) <- pulsarStart tidalPulsarToken tidal
+-- Tidal defaults quoted literals to Pattern String. Give both literal forms
+-- a concrete type here without changing the user's GHCi defaults.
+data PulsarLength = PulsarCycles Integer | PulsarText String
+instance PulsarString.IsString PulsarLength where fromString = PulsarText
+:{
+let pulsarCycleOp op (PulsarCycles a) (PulsarCycles b) = PulsarCycles (op a b)
+    pulsarCycleOp _ _ _ = PulsarText ""
+:}
+:{
+instance Num PulsarLength where
+  fromInteger = PulsarCycles
+  (+) = pulsarCycleOp (+)
+  (-) = pulsarCycleOp (-)
+  (*) = pulsarCycleOp (*)
+  abs (PulsarCycles n) = PulsarCycles (abs n)
+  abs _ = PulsarText ""
+  signum (PulsarCycles n) = PulsarCycles (signum n)
+  signum _ = PulsarText ""
+:}
+
+(pulsarEditLength,setCyclesPerSection) <- pulsarStart tidalPulsarToken tidal
+:{
+let setLength (PulsarCycles n) = pulsarEditLength (show n)
+    setLength (PulsarText text) = pulsarEditLength text
+:}

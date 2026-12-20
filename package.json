@@ -25,6 +25,12 @@
     }
   },
   "configSchema": {
+    "startOnBoot": {
+      "type": "boolean",
+      "default": false,
+      "title": "Start Clock on Tidal boot",
+      "description": "Start once per TidalCycles GHCi session in each Pulsar window."
+    },
     "setLength": {
       "type": "string",
       "default": "05:00",

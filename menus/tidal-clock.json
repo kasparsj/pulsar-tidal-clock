@@ -6,7 +6,9 @@
       "submenu": [
         {"label": "Start Clock", "command": "pulsar-tidal-clock:start-clock"},
         {"label": "Stop Clock", "command": "pulsar-tidal-clock:stop-clock"},
-        {"label": "Toggle Dashboard", "command": "pulsar-tidal-clock:toggle-dashboard"}
+        {"label": "Toggle Dashboard", "command": "pulsar-tidal-clock:toggle-dashboard"},
+        {"label": "Enable Auto-Start", "command": "pulsar-tidal-clock:enable-auto-start"},
+        {"label": "Disable Auto-Start", "command": "pulsar-tidal-clock:disable-auto-start"}
       ]
     }]
   }]

@@ -297,6 +297,36 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
       repl.ghci.writeLine(':quit');
     });
     waitsFor(() => !clock.timer && !clock.tile && !clock.panel, 'cleanup after session exit', 5000);
-    runs(() => { expect(clock.session).toBe(null); expect(clock.bridge).toBe(null); });
+    runs(() => {
+      expect(clock.session).toBe(null);
+      expect(clock.bridge).toBe(null);
+      dispatch(3);
+      expect(atom.config.get('pulsar-tidal-clock.startOnBoot')).toBe(true);
+      repl.start();
+    });
+    waitsFor(() => clock.snapshot?.status === 'online', 'automatic clock on boot', 15000);
+    runs(() => {
+      dispatch(1);
+      expect(clock.session).toBe(null);
+    });
+    waits(1100);
+    runs(() => {
+      expect(clock.session).toBe(null);
+      repl.destroy();
+      repl.start();
+    });
+    waitsFor(() => clock.session === repl.ghci && clock.snapshot?.status === 'online', 'automatic clock on reboot', 15000);
+    runs(() => {
+      dispatch(4);
+      expect(atom.config.get('pulsar-tidal-clock.startOnBoot')).toBe(false);
+      expect(clock.session).toBe(repl.ghci);
+      repl.destroy();
+      repl.start();
+      output = '';
+      repl.ghci.on('stdout', data => { output += data; });
+    });
+    waitsFor(() => output.includes('TEST_STREAM_READY'), 'silent boot after removal', 15000);
+    waits(1100);
+    runs(() => expect(clock.session).toBe(null));
   });
 });

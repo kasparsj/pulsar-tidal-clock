@@ -51,7 +51,9 @@ Before booting, confirm the disposable config, disable SuperDirt autostart, OSC 
 3. Click the Tidal status-bar item or choose **Toggle Dashboard** to show the panel.
 4. Starting twice leaves one clock running. Choose **Stop Clock** to stop the bridge belonging to that Start Clock invocation and remove its dashboard. The Tidal stream keeps running.
 
-After replacing the old clock package, remove any old `:script …/clock.tidal` startup line before your next ordinary Tidal boot. This version starts only from the menu. If Tidal is restarted or exits, the old clock closes automatically. Choose Start Clock again in the new session.
+Choose **Packages → Tidal Clock → Enable Auto-Start** once to start the clock whenever TidalCycles boots or reboots. If GHCi is already running, the clock starts immediately. Pulsar saves this setting for all windows in the profile. It defaults to off and leaves `BootTidal.hs` unchanged.
+
+**Stop Clock** stops the clock for this session. **Disable Auto-Start** disables future automatic starts and leaves the current clock running. The old clock closes when its GHCi exits. If upgrading from a version that used a `:script …/clock.tidal` startup line, remove that line before booting.
 
 ## Set length and progress
 

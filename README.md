@@ -86,7 +86,7 @@ Both length formats define a fixed **span in cycles**, starting at cycle zero:
 - **Duration** (`05:00`): the clock converts seconds × BPM ÷ (60 × beats per cycle) once, using the sample when you apply a changed length or the first online sample if saved offline. Fractional cycles count. At 128 BPM and four beats per cycle, five minutes ends at cycle 160, even if you attach at cycle 70.
 - **Cycles** (`200`): enter the span directly as a positive whole number. Either length must resolve to more than zero and at most 1,000,000,000 cycles.
 
-Hover over **Position (time)** to see the saved setting. Changing BPM or meter moves neither the boundaries nor the section marks. A new session or an acknowledged **Reset cycle** converts a saved duration again at the new rate. Saving the same length or changing only section size or end behavior keeps the existing span.
+Hover over **Position (time)** to see the saved setting. Changing BPM or meter leaves the cycle boundaries and section marks in place. Once the new rate appears, run `setLength "05:00"` again to recalculate five minutes at that rate, even if the saved duration is already five minutes. A new session or an acknowledged **Reset cycle** also recalculates a saved duration. Applying dashboard settings with the same length keeps the existing span.
 
 **At set end** controls what the dashboard shows as Tidal keeps playing:
 

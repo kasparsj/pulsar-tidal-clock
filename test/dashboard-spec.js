@@ -1301,6 +1301,24 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     expect(writes).toEqual([]);
   });
 
+  it('recalculates a repeated Tidal duration once per command at the current tempo', () => {
+    atom.config.set('pulsar-tidal-clock.cyclesPerSection', 16);
+    update({ session: 'machine', bpm: 138, lengthEdit: { revision: 1, value: '5:00' } });
+    const origin = clock.startedAt;
+    update({ bpm: 128, cycle: 336 });
+    expect(clock.span).toBe(172.5);
+    expect(clock.liveGrid.count).toBe(11);
+    update({ lengthEdit: { revision: 2, value: '5:00' } });
+    expect(clock.span).toBe(160);
+    expect(clock.liveGrid.count).toBe(10);
+    expect(clock.livePosition.pass).toBe(3);
+    expect(clock.livePosition.current).toBe(16);
+    update({ bpm: 120 });
+    expect(clock.span).toBe(160);
+    expect(clock.startedAt).toBe(origin);
+    expect(writes).toEqual([]);
+  });
+
   it('applies each Tidal length edit once and protects a concurrent settings draft', () => {
     const origin = clock.startedAt;
     draftLength('24');

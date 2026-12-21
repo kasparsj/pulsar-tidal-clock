@@ -1,3 +1,10 @@
+# 0.2.0-rc.3 · Release candidate
+
+- Click **Link** on the dashboard or use **Enable**, **Disable** or **Toggle Ableton Link** in the Tidal Clock menu. Switching keeps the current score running.
+- See changes made directly in Tidal. Rebooting restores the Link setting from your boot script.
+- Clock rejects stale transport edits after it observes a Link change. If it cannot read Link state, it disables edits that depend on that state.
+- When upgrading, stop Clock and start a fresh interpreter once to load the new bridge.
+
 # 0.2.0-rc.2 · Release candidate
 
 - Enable or disable automatic Clock startup on TidalCycles boot and reboot. The default is off.

@@ -1,8 +1,8 @@
 # Rehearse the tagged release candidate on macOS
 
-This Bash rehearsal uses the standalone Clock RC2 archive. For the development version, follow the [main installation](../README.md). For source tests see [Development](https://github.com/kasparsj/pulsar-tidal-clock/blob/main/DEVELOPMENT.md).
+This Bash rehearsal uses the standalone Clock RC3 archive. For the development version, follow the [main installation](../README.md). For source tests see [Development](https://github.com/kasparsj/pulsar-tidal-clock/blob/main/DEVELOPMENT.md).
 
-[Download Clock and SHA256SUMS](https://github.com/kasparsj/pulsar-tidal-clock/releases/tag/v0.2.0-rc.2) · [GPL-3.0-only](../LICENSE) · [Notices](../NOTICE.md)
+[Download Clock and SHA256SUMS](https://github.com/kasparsj/pulsar-tidal-clock/releases/tag/v0.2.0-rc.3) · [GPL-3.0-only](../LICENSE) · [Notices](../NOTICE.md)
 
 RC1 was tested on macOS arm64 with Pulsar 1.133.1, tidalcycles 4.3.0 (default GHCi interpreter), GHCi 9.6.7 and Tidal 1.10.1. The editor integration uses internal APIs. [Changes](../CHANGELOG.md)
 
@@ -12,13 +12,13 @@ Download both files into one directory. Start a fresh Bash shell there with Puls
 
 ```bash
 set -eu
-grep '  pulsar-tidal-clock-0\.2\.0-rc\.2\.tgz$' SHA256SUMS | shasum -a 256 -c -
+grep '  pulsar-tidal-clock-0\.2\.0-rc\.3\.tgz$' SHA256SUMS | shasum -a 256 -c -
 profile=$(mktemp -d "${TMPDIR:-/tmp}/clock.XXXXXXXX")
 packages="$profile/.pulsar/packages"
 clock="$packages/pulsar-tidal-clock"
 mkdir -p "$clock"
 cp -R "$HOME/.pulsar/packages/tidalcycles" "$packages/"
-tar -xzf pulsar-tidal-clock-0.2.0-rc.2.tgz --strip-components 1 -C "$clock"
+tar -xzf pulsar-tidal-clock-0.2.0-rc.3.tgz --strip-components 1 -C "$clock"
 mkdir "$profile/bin"
 printf '#!/bin/bash\nexec %q -ignore-dot-ghci "$@"\n' "$(command -v ghci)" > "$profile/bin/ghci"
 chmod 700 "$profile/bin/ghci"

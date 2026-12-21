@@ -10,7 +10,7 @@
     "docs/user-guide.md", "docs/troubleshooting.md", "docs/testing.md", "docs/transport-service.md",
     "docs/dashboard.png", "docs/variable-sections.png", "docs/Silent.hs"
   ],
-  "description": "Live TidalCycles performance clock with editable position, tempo and set length",
+  "description": "Live TidalCycles performance clock with runtime Ableton Link switching, editable position, tempo and set length",
   "main": "./lib/main",
   "providedServices": {
     "pulsar-tidal-clock": {"versions": {"1.0.0": "provideClock"}}

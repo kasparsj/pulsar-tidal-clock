@@ -8,11 +8,12 @@ With `tidalcycles` installed and Tidal available to GHCi, run these checks from 
 
 ```sh
 node --test test/*.test.js
-pulsar --test spec
+fixture="$(mktemp -d "${TMPDIR:-/tmp}/tidal-clock-integration-XXXXXXXX")"
+TIDAL_CLOCK_INTEGRATION_FIXTURE="$fixture" TIDAL_PULSAR_CLOCK_DIR="$fixture/ipc" pulsar --test spec
 pulsar --test test/dashboard-spec.js
 ```
 
-The `spec` integration test boots a silent stream with no OSC targets or Link synchronization, uses a disposable IPC directory, and launches GHCi with `-ignore-dot-ghci`. It checks the default Passes behavior on a one-second span, switches to Overtime and checks both length formats, configurable section sizes, live tempo, Position and section seeks, Reset cycle and Hush acknowledgements, manual Start and Stop, and teardown when GHCi exits. It also checks Auto-Start on boot and reboot, Stop for the current session and Disable Auto-Start for future boots. The dashboard renderer fixture uses a simulated bridge to exercise timing, settings, recalculation on repeated duration commands, controls, recovery and responsive layout. Both use the Pulsar spec runner's disposable configuration. Check live playback, SuperDirt sound tails and Link peer timing separately in your rehearsal setup.
+The `spec` integration test boots a silent stream with no OSC targets and GHCi network access denied (macOS sandbox-exec), uses a disposable IPC directory, and launches GHCi with `-ignore-dot-ghci`. It checks the default Passes behavior on a one-second span, switches to Overtime and checks both length formats, configurable section sizes, live Link switching and readback after direct Tidal changes, live tempo, Position and section seeks, Reset cycle and Hush acknowledgements, manual Start and Stop, and teardown when GHCi exits. It also checks Auto-Start on boot and reboot, Stop for the current session and Disable Auto-Start for future boots. The dashboard renderer fixture uses a simulated bridge to exercise timing, settings, recalculation on repeated duration commands, controls, recovery and responsive layout. Both use the Pulsar spec runner's disposable configuration. Check live playback, SuperDirt sound tails and Link peer timing separately in your rehearsal setup.
 
 ### Measure renderer timing
 

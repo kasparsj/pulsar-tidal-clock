@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { spawn } = require('child_process');
+const { trackedChild, childDetails, shutdownChild, waitFor, fixtureSpec } = require('./ghci-shutdown');
 const root = path.resolve(process.env.CLOCK_TIMING_PACKAGE || path.join(__dirname, '..'));
 const out = process.env.CLOCK_TIMING_OUT;
 const clock = require(path.join(root, 'lib/main'));
@@ -22,7 +22,7 @@ describe('Opt-in actual renderer timing', () => {
   const initialBpm = transitions ? 128 : 138;
   const rate = initialBpm / 240;
   let workspace, style, fixture, child, bridge, session, stateFile, output = '';
-  let poll, observer, frameId, firstReady, attachedAt, finished = false, fault;
+  let activated, poll, observer, frameId, firstReady, attachedAt, finished = false, fault;
   let simulation, frozenSample, sequence = -1, phase = 'steady';
   const events = [];
   const sourceHashes = Object.fromEntries(['lib/main.js', 'lib/bridge.js', 'lib/position.js', 'clock.tidal', 'styles/tidal-clock.less']
@@ -36,11 +36,11 @@ describe('Opt-in actual renderer timing', () => {
       const elapsed = Math.floor((performance.now() - simulation.mono) / 252) * 252;
       return { status: simulation.status, session: simulation.session, sequence: simulation.sequence + elapsed / 252,
         sampledAt: simulation.wall + elapsed, cycle: simulation.cycle + elapsed * simulation.bpm / (60000 * simulation.beatsPerCycle),
-        bpm: simulation.bpm, beatsPerCycle: simulation.beatsPerCycle, link: false, ack: simulation.ack };
+        bpm: simulation.bpm, beatsPerCycle: simulation.beatsPerCycle, link: false, linkRevision: 0, ack: simulation.ack };
     }
     const fields = fs.readFileSync(stateFile, 'utf8').split('\n');
     return { status: fields[8], session: fields[1], sequence: Number(fields[2]), sampledAt: Number(fields[3]),
-      cycle: Number(fields[4]), bpm: Number(fields[5]), beatsPerCycle: Number(fields[6]), link: fields[7] === '1' };
+      cycle: Number(fields[4]), bpm: Number(fields[5]), beatsPerCycle: Number(fields[6]), link: fields[7] === '1' ? true : fields[7] === '0' ? false : null, linkRevision: Number(fields[17]) };
   };
   const publishTrace = () => {
     try {
@@ -77,7 +77,7 @@ describe('Opt-in actual renderer timing', () => {
     frameId = requestAnimationFrame(captureFrame);
   }
 
-  beforeEach(() => {
+  function setup() {
     jasmine.useRealClock();
     if (transitions && source !== 'simulated') throw new Error('Transition profile requires simulated source');
     if (!['silent', 'simulated'].includes(source)) throw new Error('Unsupported CLOCK_TIMING_SOURCE');
@@ -99,7 +99,7 @@ describe('Opt-in actual renderer timing', () => {
       // This process starts an empty-target stream, with its own registration root
       // and no .ghci or Link. It has no connection to the user's GHCi process.
       const ipc = path.join(fixture, 'ipc');
-      child = spawn('ghci', ['-ignore-dot-ghci', '-v0'], { cwd: fixture,
+      child = trackedChild('/usr/bin/sandbox-exec', ['-p', '(version 1)(allow default)(deny network*)', 'ghci', '-ignore-dot-ghci', '-v0'], { cwd: fixture,
         env: { ...process.env, TIDAL_PULSAR_CLOCK_DIR: ipc }, stdio: ['pipe', 'pipe', 'pipe'] });
       for (const stream of [child.stdout, child.stderr]) stream.on('data', data => { output += data.toString(); });
       child.on('error', error => { fault = error.message; });
@@ -134,6 +134,7 @@ describe('Opt-in actual renderer timing', () => {
     spyOn(atom.packages, 'getActivePackage').andCallFake(name => name === 'tidalcycles' ?
       { mainModule: { repl: { ghci: session } } } : original(name));
     clock.activate();
+    activated = true;
     clock.session = session;
     const read = bridge.read.bind(bridge);
     bridge.read = () => {
@@ -154,37 +155,39 @@ describe('Opt-in actual renderer timing', () => {
     style.textContent = atom.themes.loadStylesheet(path.join(root, 'styles/tidal-clock.less'), true);
     document.head.appendChild(style);
     observer = setInterval(publishTrace, 20);
-  });
+  }
 
-  afterEach(() => {
+  async function cleanup() {
     if (!fixture) return;
-    clearInterval(poll);
-    clearInterval(observer);
-    cancelAnimationFrame(frameId);
-    clock.deactivate();
-    style?.remove();
-    workspace?.remove();
-    if (child) {
-      const running = () => child.exitCode === null && child.signalCode === null;
-      if (running()) child.kill();
-      waitsFor(() => !running(), 'owned GHCi exit', 5000);
-    }
-    runs(() => {
+    let shutdown, failure;
+    try {
+      clearInterval(poll);
+      clearInterval(observer);
+      cancelAnimationFrame(frameId);
+      if (activated) clock.deactivate();
+      style?.remove();
+      workspace?.remove();
+    } finally {
+      if (child) {
+        try { shutdown = await shutdownChild(child); }
+        catch (error) { failure = error; }
+      }
       const trace = { root, source, duration, target, rate, transitions, sourceHashes,
         fixtureDirectory: fixture, stateFile, childExit: child && { pid: child.pid, code: child.exitCode, signal: child.signalCode },
+        shutdown, shutdownError: failure?.message,
         firstReady, attachedAt, fault, finished, reads, frames, publications, events, output,
         environment: { userAgent: navigator.userAgent, platform: os.platform(), release: os.release(),
           configDirectory: atom.getConfigDirPath(), cpu: os.cpus()[0].model, pixelRatio: devicePixelRatio,
           screenWidth: screen.width, screenHeight: screen.height } };
       fs.writeFileSync(path.join(out, 'trace.json'), JSON.stringify(trace), { flag: 'wx' });
-      if (fixture && (!child || child.exitCode !== null || child.signalCode !== null)) {
-        fs.rmSync(fixture, { recursive: true, force: true });
-      }
-    });
-  });
+      if (!child || child.result) fs.rmSync(fixture, { recursive: true, force: true });
+      if (failure) throw failure;
+    }
+  }
 
-  if (!transitions) it('records source publications, independent polling, actual rendered edge and frame motion', () => {
-    waitsFor(() => {
+  if (!transitions) it('records source publications, independent polling, actual rendered edge and frame motion', () => fixtureSpec(async () => {
+    setup();
+    await waitFor(() => {
       if (fault) throw new Error(fault);
       if (source === 'silent' && !output.includes('TIMING_PATTERN_READY')) return false;
       const sample = publications[publications.length - 1];
@@ -192,8 +195,8 @@ describe('Opt-in actual renderer timing', () => {
       firstReady = stamp();
       return true;
     }, 'isolated silent source readiness', 15000);
-    waitsFor(() => performance.now() - firstReady.mono >= 5000, 'five seconds playing before attach', 7000);
-    runs(() => {
+    await waitFor(() => performance.now() - firstReady.mono >= 5000, 'five seconds playing before attach', 7000);
+    {
       attachedAt = performance.now();
       clock.update();
       expect(clock.snapshot.status).toBe('online');
@@ -202,18 +205,19 @@ describe('Opt-in actual renderer timing', () => {
       expect(clock.rail.getBoundingClientRect().width).toBeGreaterThan(0);
       poll = setInterval(() => clock.update(), 250);
       frameId = requestAnimationFrame(captureFrame);
-    });
-    waitsFor(() => {
+    }
+    await waitFor(() => {
       if (fault) throw new Error(fault);
       return finished;
     }, 'complete foreground timing observation', duration + 10000);
-    runs(() => {
+    {
       expect(frames.length).toBeGreaterThan(duration / 100);
       expect(publications.length).toBeGreaterThan(duration / 500);
       expect(reads.length).toBeGreaterThan(duration / 500);
-    });
-  });
-  else it('checks timed crossing, cycle bound and simulated transport discontinuities in the renderer', () => {
+    }
+  }, cleanup, () => child ? childDetails(child) : '', Math.max(60000, duration + 60000)));
+  else it('checks timed crossing, cycle bound and simulated transport discontinuities in the renderer', () => fixtureSpec(async () => {
+    setup();
     const setPhase = label => { phase = label; events.push({ ...stamp(), label }); };
     const position = () => parseFloat(clock.playhead.style.left) * clock.span / 100;
     const expectAligned = () => {
@@ -229,12 +233,11 @@ describe('Opt-in actual renderer timing', () => {
       clock.update();
     };
     const wait = (ms, label) => {
-      let start;
-      runs(() => { start = performance.now(); });
-      waitsFor(() => performance.now() - start >= ms, label, ms + 1000);
+      const start = performance.now();
+      return waitFor(() => performance.now() - start >= ms, label, ms + 1000);
     };
     let span, startedAt, frozenPosition;
-    runs(() => {
+    {
       attachedAt = performance.now();
       clock.update();
       span = clock.span;
@@ -243,9 +246,9 @@ describe('Opt-in actual renderer timing', () => {
       frameId = requestAnimationFrame(captureFrame);
       expect(clock.snapshot.bpm).toBe(128);
       expectAligned();
-    });
-    wait(1600, 'cross short timed range');
-    runs(() => {
+    }
+    await wait(1600, 'cross short timed range');
+    {
       setPhase('timed target crossed');
       expect(clock.livePosition.overtimeSeconds).toBeGreaterThan(0);
       expect(clock.span).toBe(span);
@@ -258,33 +261,33 @@ describe('Opt-in actual renderer timing', () => {
       expect(Math.abs(position() - 12)).toBeLessThan(0.1);
       expect(clock.startedAt).toBe(startedAt);
       expectAligned();
-    });
-    wait(300, 'fresh sample after seek');
-    runs(() => {
+    }
+    await wait(300, 'fresh sample after seek');
+    {
       setPhase('backward seek and tempo change');
       publish({ cycle: 2, bpm: 138 });
       expect(clock.span).toBe(17);
       expect(Math.abs(position() - 2)).toBeLessThan(0.1);
       expectAligned();
-    });
-    wait(150, 'observe backward seek');
-    runs(() => {
+    }
+    await wait(150, 'observe backward seek');
+    {
       setPhase('meter change');
       publish({ beatsPerCycle: 3 });
       expect(clock.span).toBe(17);
       expect(clock.snapshot.beatsPerCycle).toBe(3);
       expectAligned();
-    });
-    wait(150, 'observe meter change');
-    runs(() => {
+    }
+    await wait(150, 'observe meter change');
+    {
       setPhase('cycle target crossed');
       publish({ cycle: 18 });
       expect(clock.playhead.style.left).toBe('100%');
       expect(clock.span).toBe(17);
       expectAligned();
-    });
-    wait(300, 'fresh sample after cycle crossing');
-    runs(() => {
+    }
+    await wait(300, 'fresh sample after cycle crossing');
+    {
       setPhase('timed rebase and Reset');
       atom.config.set('pulsar-tidal-clock.setLength', '05:00');
       clock.update();
@@ -293,9 +296,9 @@ describe('Opt-in actual renderer timing', () => {
       expect(clock.span).toBeCloseTo(230, 2);
       expect(clock.startedAt).toBe(startedAt);
       expectAligned();
-    });
-    wait(150, 'observe timed rebase');
-    runs(() => {
+    }
+    await wait(150, 'observe timed rebase');
+    {
       setPhase('Reset acknowledged');
       clock.resetButton.click();
       expect(clock.pending).toBeTruthy();
@@ -306,14 +309,14 @@ describe('Opt-in actual renderer timing', () => {
       span = clock.span;
       expect(span).toBeCloseTo(172.5, 2);
       expectAligned();
-    });
-    wait(150, 'observe Reset');
-    runs(() => {
+    }
+    await wait(150, 'observe Reset');
+    {
       setPhase('hidden dashboard');
       clock.setPanelVisible(false);
-    });
-    wait(750, 'hidden dashboard samples');
-    runs(() => {
+    }
+    await wait(750, 'hidden dashboard samples');
+    {
       setPhase('show and reconnect same session');
       clock.setPanelVisible(true);
       expect(clock.startedAt).toBe(startedAt);
@@ -321,9 +324,9 @@ describe('Opt-in actual renderer timing', () => {
       expectAligned();
       publish({ status: 'offline' });
       expect(clock.playhead.hidden).toBe(true);
-    });
-    wait(150, 'observe offline state');
-    runs(() => {
+    }
+    await wait(150, 'observe offline state');
+    {
       setPhase('same session online');
       publish({ status: 'online' });
       expect(clock.startedAt).toBe(startedAt);
@@ -331,16 +334,16 @@ describe('Opt-in actual renderer timing', () => {
       expectAligned();
       setPhase('stale duplicate');
       frozenSample = rawSample();
-    });
-    wait(750, 'bounded prediction expires');
-    runs(() => { frozenPosition = position(); expectAligned(); });
-    wait(400, 'duplicate must remain frozen');
-    runs(() => {
+    }
+    await wait(750, 'bounded prediction expires');
+    { frozenPosition = position(); expectAligned(); }
+    await wait(400, 'duplicate must remain frozen');
+    {
       expect(position()).toBe(frozenPosition);
       expectAligned();
-    });
-    wait(2200, 'synthetic bridge expiry');
-    runs(() => {
+    }
+    await wait(2200, 'synthetic bridge expiry');
+    {
       setPhase('stale bridge offline');
       expect(clock.playhead.hidden).toBe(true);
       setPhase('new session');
@@ -352,6 +355,6 @@ describe('Opt-in actual renderer timing', () => {
       expect(visibleFrames.every(frame => Math.abs(frame.separationPx) <= 1)).toBe(true);
       finished = true;
       cancelAnimationFrame(frameId);
-    });
-  });
+    }
+  }, cleanup, () => child ? childDetails(child) : '', Math.max(60000, duration + 60000)));
 });

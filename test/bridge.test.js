@@ -5,7 +5,7 @@ const { test } = require('node:test');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawn } = require('child_process');
+const { trackedChild, childDetails, requireRunning, shutdownChild } = require('./ghci-shutdown');
 const { Bridge, parseState } = require('../lib/bridge');
 const crypto = require('crypto');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -25,20 +25,52 @@ async function until(predicate, timeout = 5000) {
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tidal-clock-test-'));
   const children = new Set();
+  let closing = false;
   t.after(async () => {
-    for (const child of children) {
-      child.kill();
-      await child.closed;
+    // Test timeouts can leave the asynchronous body running after teardown
+    // starts. Freeze ownership before taking a snapshot of live children.
+    closing = true;
+    const results = await Promise.allSettled([...children].map(child => close(child)));
+    const failures = results.filter(result => result.status === 'rejected').map(result => result.reason);
+    // Preserve the private registration directory if a child could still own it.
+    if ([...children].every(child => child.result)) {
+      fs.rmSync(root, { recursive: true, force: true });
     }
-    fs.rmSync(root, { recursive: true, force: true });
+    if (failures.length) throw new AggregateError(failures, failures.map(error => error.message).join('\n'));
   });
-  function ghci(launchToken = token(), config = 'defaultConfig {cCtrlListen=False,cEnableLink=False,cVerbose=False}', simulateFailedListener = false) {
-    const child = spawn('ghci', ['-ignore-dot-ghci', '-v0'], { env: {...process.env, TIDAL_PULSAR_CLOCK_DIR: root}, stdio: ['pipe', 'pipe', 'pipe'] });
+  async function close(child, timeouts) {
+    try {
+      const result = await shutdownChild(child, timeouts);
+      if (result.method !== 'quit' || child.errors.length) {
+        t.diagnostic(`Fixture shutdown required ${result.method}\n${childDetails(child)}`);
+      }
+      return result;
+    } finally { if (child.result) children.delete(child); }
+  }
+  function spawnFixture(executable, args, options) {
+    if (closing || t.signal.aborted) throw new Error('Fixture is closing or test was aborted');
+    const child = trackedChild(executable, args, options);
     children.add(child);
-    child.closed = new Promise(resolve => child.once('close', () => { children.delete(child); resolve(); }));
-    child.output = '';
-    for (const stream of [child.stdout, child.stderr]) stream.on('data', data => { child.output += data.toString(); });
-    const command = line => child.stdin.write(line + '\n');
+    return child;
+  }
+  function ghci(
+    launchToken = token(),
+    config = 'defaultConfig {cCtrlListen=False,cEnableLink=False,cVerbose=False}',
+    simulateFailedListener = false,
+    isolateNetwork = false
+  ) {
+    const ghciArgs = ['-ignore-dot-ghci', '-v0'];
+    const args = isolateNetwork
+      ? ['-p', '(version 1)(allow default)(deny network*)', 'ghci', ...ghciArgs]
+      : ghciArgs;
+    const child = spawnFixture(isolateNetwork ? 'sandbox-exec' : 'ghci', args, {
+      env: {...process.env, TIDAL_PULSAR_CLOCK_DIR: root},
+      stdio: ['pipe', 'pipe', 'pipe']
+    });
+    const command = line => {
+      requireRunning(child);
+      child.stdin.write(line + '\n');
+    };
     command(':set -XOverloadedStrings');
     command('import Sound.Tidal.Context');
     command('import qualified Data.Map.Strict as FixtureMap');
@@ -55,21 +87,28 @@ function fixture(t) {
     command('let resetCycles = streamResetCycles tidal');
     const start = nextToken => command('let tidalPulsarToken = ' + JSON.stringify(nextToken) + '\n' + fs.readFileSync(clockScript, 'utf8'));
     start(launchToken);
-    return { child, token: launchToken, command, start, bridge: new Bridge(root, launchToken) };
+    return { child, token: launchToken, command, start, close: () => close(child), bridge: new Bridge(root, launchToken) };
   }
-  return { root, ghci };
+  return { root, ghci, spawn: spawnFixture, close };
 }
 
 async function ready(f) {
-  try { return await until(() => { const s = f.bridge.read(); return s.status === 'online' && s; }); }
-  catch (error) { throw new Error(error.message + '\n' + f.child.output); }
+  const timeout = f.readyOnce ? 5000 : 12000;
+  try {
+    const snapshot = await until(() => { requireRunning(f.child); const s = f.bridge.read(); return s.status === 'online' && s; }, timeout);
+    f.readyOnce = true;
+    return snapshot;
+  } catch (error) {
+    throw new Error(`Clock readiness failed after waiting up to ${timeout}ms: ${error.message}\nLast bridge state: ${JSON.stringify(f.bridge.read())}\n${childDetails(f.child)}`, { cause: error });
+  }
 }
 
 async function awaitAck(f, id, timeout = 12000) {
   try { return await until(() => {
+    requireRunning(f.child);
     const s = f.bridge.read();
     return s.status === 'online' && s.ack.id === id && !['accepted', 'none'].includes(s.ack.status) && s;
-  }, timeout); } catch (error) { throw new Error(error.message + '\n' + f.child.output); }
+  }, timeout); } catch (error) { throw new Error(error.message + '\n' + childDetails(f.child)); }
 }
 
 async function issue(f, root, action, value) {
@@ -88,8 +127,71 @@ async function issue(f, root, action, value) {
 function inject(root, s, id, action, value, deadline, seq = s.sequence, session = s.session) {
   const file = path.join(root, s.session, 'request');
   assert.equal(fs.existsSync(file), false);
-  fs.writeFileSync(file, `1 ${session} ${id} ${seq} ${deadline} ${action} ${value}\n`, { flag: 'wx', mode: 0o600 });
+  fs.writeFileSync(file, `3 ${session} ${id} ${seq} ${deadline} ${action} ${value} ${s.link === null ? "?" : s.link ? "1" : "0"} ${s.linkRevision} -\n`, { flag: 'wx', mode: 0o600 });
 }
+
+test('fixture shutdown bounds graceful, TERM and KILL paths and reports real failures', {timeout: 10000}, async t => {
+  const { root, spawn, close } = fixture(t);
+  const options = { stdio: ['pipe', 'pipe', 'pipe'] };
+  const timeouts = { grace: 100, term: 100, kill: 1000 };
+  const cases = [
+    ['quit', 'process.stdin.on("data", data => { if (data.toString().includes(":quit")) process.exit(0); });'],
+    ['SIGTERM', 'process.stdin.resume();'],
+    ['SIGKILL', 'process.stdin.resume(); process.on("SIGTERM", () => {});']
+  ];
+  for (const [expected, setup] of cases) {
+    const child = spawn(process.execPath, ['-e',
+      `${setup} setInterval(() => {}, 1000); console.log("READY");`], options);
+    await until(() => { requireRunning(child); return child.output.includes('READY'); });
+    const closed = await close(child, timeouts);
+    assert.equal(closed.method, expected);
+    assert.equal(closed.signal, expected === 'quit' ? null : expected);
+    assert.equal(await shutdownChild(child, timeouts), closed, 'repeat shutdown must use the existing result');
+  }
+  const missing = spawn(path.join(root, 'missing-ghci'), [], options);
+  await assert.rejects(close(missing, timeouts), /ENOENT/);
+  const failed = spawn(process.execPath, ['-e', 'console.error("fixture failure detail"); process.exit(23)'], options);
+  await failed.closed;
+  await assert.rejects(close(failed, timeouts), /code=23[\s\S]*fixture failure detail/);
+});
+
+test('fixture rejects replacement spawns after teardown starts or a test aborts', {timeout: 10000}, async t => {
+  const controller = new AbortController();
+  let teardown;
+  const owned = fixture({
+    signal: controller.signal,
+    after: callback => { teardown = callback; },
+    diagnostic: text => t.diagnostic(text)
+  });
+  t.after(teardown);
+  const options = { stdio: ['pipe', 'pipe', 'pipe'] };
+  const lateSpawn = () => owned.spawn(process.execPath, ['-e', 'process.exit(0)'], options);
+  const child = owned.spawn(process.execPath, ['-e', `
+    process.stdin.on("data", data => {
+      if (data.toString().includes(":quit")) setTimeout(() => process.exit(0), 75);
+    });
+    setInterval(() => {}, 1000);
+    console.log("READY");
+  `], options);
+  await until(() => { requireRunning(child); return child.output.includes('READY'); });
+  // Model the body suspended in an explicit close when node:test begins its
+  // after hook; the continuation must not create an untracked replacement.
+  const continuation = owned.close(child).then(() => assert.throws(lateSpawn, /Fixture is closing/));
+  await Promise.all([teardown(), continuation]);
+  assert.equal(fs.existsSync(owned.root), false);
+
+  // A separate synthetic test context proves abort is sufficient even before
+  // teardown has set its closing flag.
+  let abortTeardown;
+  const preTeardown = fixture({
+    signal: controller.signal,
+    after: callback => { abortTeardown = callback; },
+    diagnostic: text => t.diagnostic(text)
+  });
+  t.after(abortTeardown);
+  controller.abort();
+  assert.throws(() => preTeardown.spawn(process.execPath, ['-e', 'process.exit(0)'], options), /Fixture is closing/);
+});
 
 test('seeks reject rate, Link or pass changes at the final read without publishing', t => {
   const { root } = fixture(t);
@@ -97,8 +199,8 @@ test('seeks reject rate, Link or pass changes at the final read without publishi
   const session = `p-${process.pid}-${token()}`;
   fs.mkdirSync(path.join(root, session), { mode: 0o700 });
   const request = path.join(root, session, 'request');
-  const shown = { status: 'online', session, sequence: 1, bpm: 120, beatsPerCycle: 4, link: false, ack: { status: 'none' } };
-  for (const change of [{ bpm: 120.0001 }, { beatsPerCycle: 3 }, { link: true }]) {
+  const shown = { status: 'online', session, sequence: 1, bpm: 120, beatsPerCycle: 4, link: false, linkRevision: 1, ack: { status: 'none' } };
+  for (const change of [{ bpm: 120.0001 }, { beatsPerCycle: 3 }, { link: true }, { linkRevision: 3 }]) {
     let reads = 0;
     bridge.read = () => {
       reads++;
@@ -116,31 +218,52 @@ test('seeks reject rate, Link or pass changes at the final read without publishi
   assert.throws(() => bridge.send({ ...shown, publisher }, 'reset', undefined, { publisher }), /context changed/);
   assert.equal(fs.existsSync(request), false);
   bridge.send(shown, 'seek', 30, { requireSameRate: true });
-  assert.match(fs.readFileSync(request, 'utf8'), / seek 30\n$/);
+  assert.match(fs.readFileSync(request, 'utf8'), / seek 30 0 1 -\n$/);
 });
 
 test('state parser rejects stale, malformed, non-finite and partial snapshots', () => {
   const session = `p-${process.pid}-${token()}`;
   const now = Date.now();
-  const valid = ['1', session, '1', String(now), '-0.25', '128', '4.0', '0', 'online', '-', 'none', ''].join('\n') + '\n';
+  const fields = [
+    '5', session, '1', String(now), '-0.25', '128', '4.0', '0',
+    'online', '-', 'none', '', '1', '200', '0', '', '-', '1'
+  ];
+  const state = (...changes) => {
+    const copy = fields.slice();
+    for (const [index, value] of changes) copy[index] = value;
+    return copy.join('\n') + '\n';
+  };
+  const valid = state();
   assert.equal(parseState(valid, session, now).cycle, -0.25);
   assert.equal(parseState(valid, session, now).sampledAt, now);
-  for (const invalid of [valid.slice(0,-1),valid.replace('128','NaN'),valid.replace('4.0','0'),valid.replace('online','other'),valid.replace(String(now),String(now-3001))]) assert.throws(() => parseState(invalid, session, now));
-  const v2 = '2' + valid.slice(1);
-  assert.deepEqual(parseState(v2 + '1\n200\n', session, now).lengthEdit, { revision: 1, value: '200' });
-  const v3 = '3' + valid.slice(1) + '1\n200\n';
-  const v4 = '4' + v3.slice(1) + '0\n\n';
-  assert.throws(() => parseState(v4 + `p-${process.pid+1}-${token()}\n`, session, now));
-  assert.throws(() => parseState(v4 + 'bad\n', session, now));
-  for (const suffix of ['', '0\n8\n', '1\n\n', '-1\n8\n', '1\n8\nextra\n']) {
-    assert.throws(() => parseState(v3 + suffix, session, now));
-  }
-  for (const suffix of ['', '1\n', '0\n200\n', '1\n\n', '-1\n200\n', '1\n200\nextra\n']) {
-    assert.throws(() => parseState(v2 + suffix, session, now));
+  assert.deepEqual(parseState(valid, session, now).lengthEdit, { revision: 1, value: '200' });
+  assert.equal(parseState(state([7, '?']), session, now).link, null);
+  assert.equal(parseState(state([7, '1']), session, now).link, true);
+  const invalidCases = [
+    ['missing terminator', valid.slice(0, -1)],
+    ['non-finite tempo', state([5, 'NaN'])],
+    ['zero meter', state([6, '0'])],
+    ['invalid status', state([8, 'other'])],
+    ['stale timestamp', state([3, String(now - 3001)])],
+    ['obsolete protocol', state([0, '4'])],
+    ['invalid Link value', state([7, '2'])],
+    ['negative Link revision', state([17, '-1'])],
+    ['malformed Link revision', state([17, 'NaN'])],
+    ['oversized Link revision', state([17, '9007199254740992'])],
+    ['malformed publisher', state([16, 'bad'])],
+    ['wrong publisher PID', state([16, `p-${process.pid+1}-${token()}`])],
+    ['length without revision', state([12, '0'])],
+    ['revision without length', state([13, ''])],
+    ['revision without sections', state([14, '1'])],
+    ['sections without revision', state([15, '8'])],
+    ['negative section revision', state([14, '-1'], [15, '8'])]
+  ];
+  for (const [label, invalid] of invalidCases) {
+    assert.throws(() => parseState(invalid, session, now), undefined, label);
   }
 });
 
-test('setLength publishes only valid edits and distinguishes repeat calls', {timeout: 15000}, async t => {
+test('setLength publishes only valid edits and distinguishes repeat calls', {timeout: 25000}, async t => {
   const { ghci } = fixture(t);
   const f = ghci();
   const first = await ready(f);
@@ -253,7 +376,7 @@ test('real command consumer blocks expired, duplicate, malformed and stale-sessi
   const stalePublisher = token();
   s = f.bridge.read();
   fs.writeFileSync(request,
-    `2 ${s.session} ${stalePublisher} ${s.sequence} ${Date.now()+1500} bpm 55 p-${f.child.pid}-${token()}\n`,
+    `3 ${s.session} ${stalePublisher} ${s.sequence} ${Date.now()+1500} bpm 55 0 ${s.linkRevision} p-${f.child.pid}-${token()}\n`,
     { flag: 'wx', mode: 0o600 });
   const blocked = await awaitAck(f,stalePublisher);
   assert.equal(blocked.ack.status,'rejected');
@@ -285,8 +408,7 @@ test('two processes fail closed, stop contender, restart into a new session with
   await ready(f);
   assert.notEqual(f.bridge.read().bpm,55);
   assert.equal((await awaitAck(f,blockedId)).ack.status,'rejected');
-  f.child.kill();
-  await f.child.closed;
+  await f.close();
   assert.equal(f.bridge.read().status,'offline');
   const restarted = ghci();
   const fresh = await ready(restarted);
@@ -372,8 +494,7 @@ test('brief reboot overlap becomes controllable only after proven old-owner exit
   const previous = await ready(old);
   const replacement = ghci();
   await until(() => replacement.bridge.read().status==='conflict');
-  old.child.kill();
-  await old.child.closed;
+  await old.close();
   const current = await ready(replacement);
   assert.notEqual(current.session,previous.session);
   assert.throws(() => replacement.bridge.send(previous,'hush'),/changed/);
@@ -544,4 +665,73 @@ test('Stop visibly rejects an invalid IPC directory and provides exact same-sess
   } finally {
     if (fs.existsSync(dir)) fs.chmodSync(dir,0o700);
   }
+});
+
+test('live Link changes are read back without replacing patterns or resetting transport', {timeout: 30000, skip: process.platform !== 'darwin' && 'Network isolation for Link requires macOS sandbox-exec'}, async t => {
+  const {root, ghci} = fixture(t);
+  const f = ghci(undefined, undefined, false, true);
+  const first = await ready(f);
+  assert.equal(first.link, false);
+  f.command('streamReplace tidal "fixture" (s "bd")');
+  await issue(f, root, 'bpm', 128);
+  const initial = await issue(f, root, 'seek', 16);
+  let previous = initial;
+  for (const [action, expected] of [['link-enable', true], ['link-disable', false], ['link-toggle', true], ['link-toggle', false]]) {
+    await until(() => f.bridge.read().sequence > previous.sequence);
+    const changed = await issue(f, root, action);
+    assert.equal(changed.link, expected, JSON.stringify(changed));
+    assert.equal(changed.session, first.session);
+    assert.ok(changed.linkRevision > previous.linkRevision);
+    assert.ok(changed.cycle >= previous.cycle && changed.cycle < previous.cycle + 2, JSON.stringify(changed));
+    assert.ok(Math.abs(changed.bpm - 128) < 0.01);
+    previous = changed;
+  }
+  const stale = f.bridge.read();
+  f.command('streamEnableLink tidal');
+  const on = await until(() => { const s = f.bridge.read(); return s.link === true && s; });
+  assert.throws(() => f.bridge.send(stale, 'link-toggle'), /context changed/);
+  const staleId = token();
+  inject(root, {...on, link: false}, staleId, 'bpm', 55, Date.now()+1500);
+  assert.equal((await awaitAck(f, staleId)).ack.status, 'rejected');
+  assert.equal(f.bridge.read().bpm,128);
+  f.command('streamDisableLink tidal');
+  const roundTrip = await until(() => { const s = f.bridge.read(); return s.link === false && s; });
+  assert.ok(roundTrip.linkRevision >= stale.linkRevision + 2);
+  assert.throws(() => f.bridge.send(stale, 'link-toggle'), /context changed/);
+  for (const [action,value] of [['bpm', 55], ['seek', 2], ['reset', 0], ['link-enable', 0]]) {
+    const current = f.bridge.read();
+    const id = token();
+    inject(root, {...current, linkRevision: stale.linkRevision}, id, action, value, Date.now()+1500);
+    const rejected = await awaitAck(f,id);
+    assert.equal(rejected.ack.status, 'rejected', JSON.stringify(rejected));
+    assert.equal(rejected.link,false);
+    assert.equal(rejected.bpm,128);
+    assert.ok(rejected.cycle >= roundTrip.cycle);
+  }
+  f.command('FixtureMV.readMVar (sPMapMV tidal) >>= \\m -> print ("LINK_PATTERN", length (queryArc (psPattern (m FixtureMap.! "fixture")) (Arc 0 1)))');
+  await until(() => /\("LINK_PATTERN",1\)/.test(f.child.output));
+  assert.doesNotMatch(f.child.output,/error:/);
+  f.command(`tidalPulsarStop "${f.token}"`);
+  await until(() => !fs.existsSync(path.join(root,first.session)));
+  await f.close();
+  const replacement = ghci(undefined, 'defaultConfig {cCtrlListen=False,cEnableLink=True,cVerbose=False}', false, true);
+  const booted = await ready(replacement);
+  assert.equal(booted.link,true);
+  assert.notEqual(booted.session, first.session);
+  assert.equal((await issue(replacement,root,'link-disable')).link,false);
+});
+
+test('unknown Link state does not allow risky Clock commands', t => {
+  const {root} = fixture(t);
+  const bridge = new Bridge(root);
+  const session = `p-${process.pid}-${token()}`;
+  fs.mkdirSync(path.join(root,session),{mode:0o700});
+  const unknown = { status:'online', session, sequence:1, link:null, linkRevision:1, ack:{status:'none'} };
+  bridge.read = () => unknown;
+  for (const [action,value] of [['link-enable'],['link-disable'],['link-toggle'],['reset'],['seek',10],['bpm',128]]) {
+    assert.throws(() => bridge.send(unknown,action,value),/context changed/);
+    assert.equal(fs.existsSync(path.join(root,session,'request')),false);
+  }
+  bridge.send(unknown,'hush');
+  assert.match(fs.readFileSync(path.join(root,session,'request'),'utf8'), / hush 0 \? 1 -\n$/);
 });

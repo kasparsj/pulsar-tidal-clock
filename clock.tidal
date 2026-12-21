@@ -10,11 +10,13 @@ import qualified Data.ByteString.Char8 as PulsarBytes
 import qualified Data.Char as PulsarChar
 import qualified Data.IORef as PulsarRef
 import qualified Data.List as PulsarList
-import qualified Data.Maybe as PulsarMaybe
 import qualified Data.String as PulsarString
 import qualified Data.Time.Clock.POSIX as PulsarTime
 import qualified GHC.Clock as PulsarMonotonic
 import qualified Sound.Tidal.Clock as PulsarClock
+import qualified Sound.Tidal.Link as PulsarLink
+import qualified Foreign.C.Types as PulsarC
+foreign import ccall unsafe "abl_link_is_enabled" pulsarLinkEnabled :: PulsarLink.AbletonLink -> IO PulsarC.CBool
 import qualified Sound.Tidal.Context as PulsarTidal
 import qualified System.Directory as PulsarDir
 import qualified System.Environment as PulsarEnv
@@ -42,7 +44,7 @@ let pulsarMillis :: IO Integer
       return (isType st && PulsarFiles.fileOwner st == uid && PulsarFiles.fileMode st PulsarBits..&. 0o077 == 0)
     pulsarPrivate isType p = PulsarFiles.getSymbolicLinkStatus p >>= pulsarPrivateStat isType
     pulsarCatchIO action fallback = PulsarException.catch action (\e -> fallback (e :: IOError))
-    pulsarCatchSync action fallback = PulsarException.catch action $ \e -> case (PulsarException.fromException e :: Maybe PulsarException.AsyncException) of
+    pulsarCatchSync action fallback = PulsarException.catch action $ \e -> case (PulsarException.fromException e :: Maybe PulsarException.SomeAsyncException) of
       Just _ -> PulsarException.throwIO e
       Nothing -> fallback (e :: PulsarException.SomeException)
     pulsarMessage e = take 512 (map (\c -> if PulsarChar.isControl c then ' ' else c) (PulsarException.displayException e))
@@ -128,6 +130,8 @@ let pulsarMillis :: IO Integer
       "seek" | pulsarFinite value && value >= 0 && value <= 1000000000 -> Just ("seek", value)
       "reset" | value == 0 -> Just ("seek", 0)
       "hush" | value == 0 -> Just ("hush", 0)
+      "link-enable" | value == 0 -> Just ("link-enable", 0)
+      "link-disable" | value == 0 -> Just ("link-disable", 0)
       _ -> Nothing
     pulsarStart token stream = do
       PulsarMonad.unless (pulsarValidToken token) (ioError (userError "Invalid Tidal Clock launch token"))
@@ -150,9 +154,24 @@ let pulsarMillis :: IO Integer
       recent <- PulsarRef.newIORef []
       published <- PulsarRef.newIORef (-1 :: Integer, 0 :: Integer, ("-", "none", ""))
       lastAccepted <- PulsarRef.newIORef (-1 :: Integer)
+      linkLock <- PulsarThread.newMVar ()
+      lastLink <- PulsarRef.newIORef ("?", 0 :: Integer)
       let note id status msg = PulsarRef.writeIORef ack (id,status,msg)
+          -- Serialize native observations with dispatch; an observed transition
+          -- invalidates older intents even if Link later returns to its old state.
+          linkStateLocked = PulsarException.mask_ $ do
+            live <- pulsarCatchSync (do
+              enabled <- pulsarLinkEnabled (PulsarClock.rAbletonLink (sClockRef stream))
+              return (if enabled == 0 then "0" else if enabled == 1 then "1" else "?")) (const (return "?"))
+            (previous,revision) <- PulsarRef.readIORef lastLink
+            let current = (live, if previous == live then revision else revision+1)
+            PulsarRef.writeIORef lastLink current
+            return current
+          linkState = PulsarThread.withMVar linkLock (const linkStateLocked)
+          isLinkCommand action = action == "link-enable" || action == "link-disable"
+          targetLink action = if action == "link-enable" then "1" else "0"
           sample = do
-            c <- realToFrac <$> streamGetnow stream :: IO Double
+            c <- realToFrac <$> streamGetNow stream :: IO Double
             bpm <- realToFrac <$> streamGetBPM stream :: IO Double
             return (c,bpm)
           heartbeat seq = do
@@ -163,7 +182,8 @@ let pulsarMillis :: IO Integer
             proof <- pulsarWitness stream
             (c,bpm) <- sample
             ok <- controllable
-            pulsarAtomic dir "state" (unlines ["4",name,show (seq :: Integer),show now,show c,show bpm,show (realToFrac (cBeatsPerCycle cfg) :: Double),if cEnableLink cfg then "1" else "0",if ok then "online" else "conflict",id,status,msg,show revision,value,show sectionRevision,sizes,proof])
+            (link,linkRevision) <- linkState
+            pulsarAtomic dir "state" (unlines ["5",name,show (seq :: Integer),show now,show c,show bpm,show (realToFrac (cBeatsPerCycle cfg) :: Double),link,if ok then "online" else "conflict",id,status,msg,show revision,value,show sectionRevision,sizes,proof,show linkRevision])
             PulsarRef.writeIORef published (seq,now,(id,status,msg))
             PulsarThread.threadDelay 250000
             heartbeat (seq+1)
@@ -186,19 +206,25 @@ let pulsarMillis :: IO Integer
                   reached = c >= value && c <= value + tolerance
                   distinct = abs (bpm-beforeBPM) <= 0.01 && abs (c-natural) > tolerance
               case action of
+                _ | isLinkCommand action -> do
+                  (live,_) <- linkState
+                  if live == targetLink action then return True else PulsarThread.threadDelay 50000 >> confirm action value (before,beforeBPM,beforeAt)
                 "bpm" | abs (bpm-value) <= 0.01 -> return True
                 "seek" | reached -> return distinct
                 "hush" -> return True
                 _ -> PulsarThread.threadDelay 50000 >> confirm action value (before,beforeBPM,beforeAt)
-          dispatchAllowed deadline expected = do
+          dispatchAllowed deadline expected basisLink basisRevision action = do
             ok <- controllable
             proof <- pulsarWitness stream
             now <- pulsarMillis
-            return (ok && now < deadline && maybe True (== proof) expected)
-          expired = Left "Command expired or ownership changed before dispatch"
-          dispatch deadline expected action value = case action of
+            linkOk <- if action == "hush" then return True else do
+              (live,revision) <- linkStateLocked
+              return (live /= "?" && live == basisLink && revision == basisRevision)
+            return (ok && now < deadline && maybe True (== proof) expected && linkOk)
+          expired = Left "Command expired or ownership changed before dispatch (including Link state)"
+          dispatch deadline expected basisLink basisRevision action value = case action of
             "hush" -> do
-              allowed <- dispatchAllowed deadline expected
+              allowed <- dispatchAllowed deadline expected basisLink basisRevision action
               if not allowed then return expired else PulsarException.mask_ $ do
                 -- Same update as Tidal 1.10.1 streamHush, without waiting for a busy registry.
                 -- Keep filesystem checks outside the rendering thread's pattern lock.
@@ -209,17 +235,23 @@ let pulsarMillis :: IO Integer
                     let updated = fmap (\x -> x {psPattern = silence,psHistory = silence : psHistory x}) patterns
                     PulsarThread.putMVar (sPMapMV stream) updated `PulsarException.onException` PulsarThread.putMVar (sPMapMV stream) patterns
                     return (Right ())
-            _ -> do
-              allowed <- dispatchAllowed deadline expected
-              if not allowed then return expired else PulsarSTM.atomically $ do
-                -- Atomic nonwaiting variant of tidal-link 1.2.0 setClock/setBPM.
-                let slot = PulsarClock.rAction (sClockRef stream)
-                    desired = if action == "bpm" then PulsarClock.SetTempo (toRational value) else PulsarClock.SetCycle (toRational value)
-                current <- PulsarSTM.readTVar slot
-                case current of
-                  PulsarClock.NoAction -> PulsarSTM.writeTVar slot desired >> return (Right ())
-                  _ -> return (Left "Tidal scheduler action slot is busy; command rejected")
-          run id deadline expected action value = do
+            _ -> PulsarThread.withMVar linkLock $ \_ -> case action of
+                _ | isLinkCommand action -> do
+                  allowed <- dispatchAllowed deadline expected basisLink basisRevision action
+                  if not allowed then return expired else do
+                    if action == "link-enable" then streamEnableLink stream else streamDisableLink stream
+                    return (Right ())
+                _ -> do
+                  allowed <- dispatchAllowed deadline expected basisLink basisRevision action
+                  if not allowed then return expired else PulsarSTM.atomically $ do
+                    -- Atomic nonwaiting variant of tidal-link 1.2.0 setClock/setBPM.
+                    let slot = PulsarClock.rAction (sClockRef stream)
+                        desired = if action == "bpm" then PulsarClock.SetTempo (toRational value) else PulsarClock.SetCycle (toRational value)
+                    current <- PulsarSTM.readTVar slot
+                    case current of
+                      PulsarClock.NoAction -> PulsarSTM.writeTVar slot desired >> return (Right ())
+                      _ -> return (Left "Tidal scheduler action slot is busy; command rejected")
+          run id deadline expected basisLink basisRevision action value = do
             ok <- controllable
             now <- pulsarMillis
             (_,sampledAt,_) <- PulsarRef.readIORef published
@@ -228,34 +260,34 @@ let pulsarMillis :: IO Integer
               queued <- PulsarTimeout.timeout (fromInteger ((deadline-now)*1000)) $ do
                 (before,beforeBPM) <- sample
                 beforeAt <- PulsarMonotonic.getMonotonicTimeNSec
-                submitted <- dispatch deadline expected action value
+                submitted <- dispatch deadline expected basisLink basisRevision action value
                 return ((\() -> (before,beforeBPM,beforeAt)) <$> submitted)
               case queued of
                 Nothing -> return (id,"uncertain","Command dispatch timed out; no automatic retry")
                 Just (Left reason) -> return (id,"rejected",reason)
                 Just (Right baseline) -> do
                   observed <- PulsarTimeout.timeout 10000000 $ do
-                    consumed <- if action == "hush" then return True else actionConsumed
+                    consumed <- if action == "hush" || isLinkCommand action then return True else actionConsumed
                     if not consumed then return False else do
                       -- Seek is scheduled for an audible cycle at now + processAhead.
                       -- The action slot empties before the scheduler applies the action.
                       PulsarThread.threadDelay (if action == "seek" then max 50000 (ceiling (cProcessAhead cfg * 1000000)) else 50000)
                       confirm action value baseline
                   case observed of
-                    Just True -> return (id,"applied",if action == "hush" then "Hush applied; sounding tails may continue" else "Observed requested Tidal position or tempo")
+                    Just True -> return (id,"applied",if action == "hush" then "Hush applied; sounding tails may continue" else if isLinkCommand action then "Observed requested Link state" else "Observed requested Tidal position or tempo")
                     _ -> return (id,"uncertain","Tidal result not confirmed; no automatic retry")
           handle fields = case fields of
-            version:session:id:basis:expiry:action:raw:extra | pulsarValidToken id && ((version == "1" && null extra) || (version == "2" && length extra == 1)) -> do
+            [version,session,id,basis,expiry,action,raw,basisLink,rawRevision,witness] | pulsarValidToken id && version == "3" && basisLink `elem` ["0","1","?"] -> do
               now <- pulsarMillis
               seen <- PulsarRef.readIORef recent
               (latest,sampledAt,_) <- PulsarRef.readIORef published
               previous <- PulsarRef.readIORef lastAccepted
-              case (PulsarRead.readMaybe basis, PulsarRead.readMaybe expiry, PulsarRead.readMaybe raw) of
-                (Just seq, Just deadline, Just value) | session == name && seq > previous && seq <= latest && latest-seq <= 12 && abs (now-sampledAt) <= 3000 && deadline > now && deadline <= now+2000 && id `notElem` seen -> case pulsarCommand action value of
+              case (PulsarRead.readMaybe basis, PulsarRead.readMaybe expiry, PulsarRead.readMaybe raw, PulsarRead.readMaybe rawRevision) of
+                (Just seq, Just deadline, Just value, Just basisRevision) | basisRevision >= (0 :: Integer) && session == name && seq > previous && seq <= latest && latest-seq <= 12 && abs (now-sampledAt) <= 3000 && deadline > now && deadline <= now+2000 && id `notElem` seen -> case pulsarCommand action value of
                   Just (cmd,n) -> do
                     PulsarRef.writeIORef recent (take 256 (id:seen))
                     PulsarRef.writeIORef lastAccepted seq
-                    Just <$> run id deadline (PulsarMaybe.listToMaybe extra) cmd n
+                    Just <$> run id deadline (if witness == "-" then Nothing else Just witness) basisLink basisRevision cmd n
                   Nothing -> return (Just (id,"rejected","Unsupported command or value"))
                 _ -> return (Just (id,"rejected","Invalid, expired, duplicate or wrong-session request"))
             _ -> return Nothing

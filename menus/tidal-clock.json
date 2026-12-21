@@ -8,7 +8,10 @@
         {"label": "Stop Clock", "command": "pulsar-tidal-clock:stop-clock"},
         {"label": "Toggle Dashboard", "command": "pulsar-tidal-clock:toggle-dashboard"},
         {"label": "Enable Auto-Start", "command": "pulsar-tidal-clock:enable-auto-start"},
-        {"label": "Disable Auto-Start", "command": "pulsar-tidal-clock:disable-auto-start"}
+        {"label": "Disable Auto-Start", "command": "pulsar-tidal-clock:disable-auto-start"},
+        {"label": "Enable Ableton Link", "command": "pulsar-tidal-clock:link-enable"},
+        {"label": "Disable Ableton Link", "command": "pulsar-tidal-clock:link-disable"},
+        {"label": "Toggle Ableton Link", "command": "pulsar-tidal-clock:link-toggle"}
       ]
     }]
   }]

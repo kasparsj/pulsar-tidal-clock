@@ -46,7 +46,7 @@ Under **At set end**, **Passes** restarts the display and section list each pass
 
 ## Control playback
 
-**Playing with Ableton Link?** Agree with peers before changing tempo or position. Clicking the progress bar, using its arrow keys or clicking the section arrows sends a seek **without confirmation** and can affect everyone.
+**Playing with Ableton Link?** The dashboard’s Link button shows the live state and switches the existing Tidal stream without rebooting or editing boot configuration. Agree with peers before enabling Link or changing tempo or position. Clicking the progress bar, using its arrow keys or clicking the section arrows sends a seek **without confirmation** and can affect everyone.
 
 - Hover over the bar to preview a cycle. Click to jump there or use the section arrows to jump to adjacent section starts.
 - Select **BPM** or either **Position** value, edit it and press Enter to apply or Escape to cancel.

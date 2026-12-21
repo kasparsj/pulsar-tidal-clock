@@ -9,7 +9,10 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
   let log, snapshot, writes, style, workspace, selectedSession;
   const session = { process: { stdin: { writable: true }, killed: false, exitCode: null, signalCode: null }, writeLine() {} };
   const input = value => { clock.editorInput.value = value; clock.editorForm.dispatchEvent(new Event('submit', { cancelable: true })); };
-  const publish = patch => { snapshot = { ...snapshot, sequence: snapshot.sequence + 1, sampledAt: Date.now(), ...patch }; };
+  const publish = patch => {
+    const linkRevision = snapshot.linkRevision + (Object.hasOwn(patch, 'link') && patch.link !== snapshot.link ? 1 : 0);
+    snapshot = { ...snapshot, sequence: snapshot.sequence + 1, sampledAt: Date.now(), linkRevision, ...patch };
+  };
   const update = patch => { publish(patch); clock.update(); };
   const expectLogged = text => {
     const messages = log.argsForCall.filter(([tag]) => tag === '[Tidal Clock]').map(([, message]) => message);
@@ -51,7 +54,7 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     log = spyOn(console, 'log');
     writes = [];
     selectedSession = session;
-    snapshot = { status: 'online', session: 'fixture-a', sequence: 10, sampledAt: Date.now(), cycle: 172.5, bpm: 128, beatsPerCycle: 4, link: false, ack: { id: '', status: 'none', message: '' } };
+    snapshot = { status: 'online', session: 'fixture-a', sequence: 10, sampledAt: Date.now(), cycle: 172.5, bpm: 128, beatsPerCycle: 4, link: false, linkRevision: 1, ack: { id: '', status: 'none', message: '' } };
     const original = atom.packages.getActivePackage.bind(atom.packages);
     spyOn(atom.packages, 'getActivePackage').andCallFake(name => name === 'tidalcycles' ? { mainModule: { repl: { ghci: selectedSession } } } : original(name));
     clock.activate();
@@ -83,7 +86,9 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     const initial = api.snapshot();
     expect(seen).toEqual([initial]);
     expect(Object.isFrozen(initial.ack)).toBe(true);
+    expect(initial.linkRevision).toBe(snapshot.linkRevision);
     update({ link: true });
+    expect(api.snapshot().linkRevision).toBeGreaterThan(initial.linkRevision);
     expect(() => api.request(initial, 'reset')).toThrow();
     clock.setPanelVisible(false);
     expect(api.request(api.snapshot(), 'reset')).toBe('confirmation');
@@ -102,7 +107,62 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     ack(writes[0].id, 'applied', 'OK');
     expect(seen.length).toBe(count);
     clock.stop();
+    expect(clock.linkButton).toBeNull();
     expect(api.snapshot()).toBe(null);
+  });
+
+  it('uses the live Link readback for the native toggle and never optimistically flips it', () => {
+    const control = clock.linkButton;
+    expect(control.tagName).toBe('BUTTON');
+    expect(control.textContent).toBe('Link off');
+    expect(control.getAttribute('aria-pressed')).toBe('false');
+    control.focus();
+    expect(document.activeElement).toBe(control);
+    control.click();
+    expect(writes[0].action).toBe('link-enable');
+    expect(control.textContent).toBe('Link off');
+    expect(control.disabled).toBe(true);
+    update({ link: true, ack: { id: writes[0].id, status: 'applied', message: 'Link enabled' } });
+    expect(control.textContent).toBe('Link on');
+    expect(control.getAttribute('aria-pressed')).toBe('true');
+    control.click();
+    expect(writes[1].action).toBe('link-disable');
+    ack(writes[1].id, 'rejected', 'Link changed');
+    expect(control.textContent).toBe('Link on');
+    expect(control.disabled).toBe(false);
+    update({ link: false });
+    expect(control.textContent).toBe('Link off');
+
+    update({ link: null });
+    expect(control.textContent).toBe('Link unavailable');
+    expect(control.hasAttribute('aria-pressed')).toBe(false);
+    expect(control.disabled).toBe(true);
+    expect(clock.resetButton.disabled).toBe(true);
+    expect(clock.editButtons.bpm.disabled).toBe(true);
+    expect(clock.rail.getAttribute('aria-disabled')).toBe('true');
+    expect(clock.previousSectionButton.disabled).toBe(true);
+    expect(() => clock.provideClock().request(clock.provideClock().snapshot(), 'link-enable')).toThrow();
+    expect(() => clock.provideClock().request(clock.provideClock().snapshot(), 'seek', 1)).toThrow();
+    expect(writes.length).toBe(2);
+    expect(clock.hushButton.disabled).toBe(false);
+    clock.hushButton.click();
+    expect(writes[2].action).toBe('hush');
+    update({ link: false, ack: { id: writes[2].id, status: 'applied', message: 'Hushed' } });
+    expect(control.disabled).toBe(false);
+    update({ status: 'offline' });
+    expect(control.disabled).toBe(true);
+  });
+
+  it('exposes all explicit and toggle Link commands through the transport and package commands', () => {
+    const api = clock.provideClock();
+    expect(api.request(api.snapshot(), 'link-enable')).toBe('request-0');
+    expect(writes[0].action).toBe('link-enable');
+    update({ link: true, ack: { id: writes[0].id, status: 'applied', message: 'Enabled' } });
+    expect(api.request(api.snapshot(), 'link-toggle')).toBe('request-1');
+    expect(writes[1].action).toBe('link-disable');
+    update({ link: false, ack: { id: writes[1].id, status: 'applied', message: 'Disabled' } });
+    atom.commands.dispatch(atom.views.getView(atom.workspace), 'pulsar-tidal-clock:link-enable');
+    expect(writes[2].action).toBe('link-enable');
   });
 
   it('logs command progress and outcomes once without displaying status messages', () => {
@@ -204,6 +264,40 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     publish({ link: false });
     clock.confirmButton.click();
     expect(writes).toEqual([]);
+  });
+
+  it('invalidates each pending Link confirmation on first observed change and keeps Hush available', () => {
+    update({ link: true });
+    for (const action of ['bpm', 'seek', 'reset']) {
+      if (action === 'reset') clock.resetButton.click();
+      else {
+        clock.editButtons[action === 'bpm' ? 'bpm' : 'cycle'].click();
+        input(action === 'bpm' ? '140' : '176');
+      }
+      expect(clock.confirmation).toBeTruthy();
+      update({ link: null });
+      expect(clock.confirmation).toBeNull();
+      expect(clock.confirmBox.hidden).toBe(true);
+      expect(clock.hushButton.disabled).toBe(false);
+      update({ link: false });
+      update({ link: true });
+      clock.confirmButton.click();
+      expect(writes.length).toBe(0);
+      clock.closeEditor(false);
+    }
+    clock.resetButton.click();
+    expect(clock.confirmation).toBeTruthy();
+    // Heartbeat can skip intermediate states; the native revision records
+    // observed transitions even when the value has returned to Link on.
+    update({ linkRevision: snapshot.linkRevision + 2 });
+    expect(clock.confirmation).toBeNull();
+    clock.confirmButton.click();
+    expect(writes.length).toBe(0);
+    clock.resetButton.click();
+    update({ link: null });
+    clock.hushButton.click();
+    expect(writes.length).toBe(1);
+    expect(writes[0].action).toBe('hush');
   });
 
   it('resolves changed offline durations on return and preserves fractions through a section save', () => {

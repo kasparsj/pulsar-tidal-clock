@@ -1,8 +1,9 @@
-# Unreleased
+# 0.2.0-rc.2 · Release candidate
 
 - Enable or disable automatic Clock startup on TidalCycles boot and reboot. The default is off.
 - Pass whole cycle counts directly, as in `setLength 320`.
 - Repeat a duration such as `setLength "05:00"` to recalculate the cycle span at the current tempo and meter.
+- Follow the new musician quick start, user guide and troubleshooting guide.
 
 # 0.2.0-rc.1 · Release candidate
 

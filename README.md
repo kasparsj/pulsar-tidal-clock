@@ -22,7 +22,7 @@ ppm install kasparsj/pulsar-tidal-clock -b main
 
 **Close** hides the dashboard. **Stop Clock** removes it and stops Clock while Tidal keeps playing. For automatic starts on boot and reboot, choose **Enable Auto-Start** in the same Tidal Clock menu. It’s off by default. **Disable Auto-Start** affects future boots.
 
-**Which version?** Both `main` and [tagged RC1](https://github.com/kasparsj/pulsar-tidal-clock/releases/tag/v0.2.0-rc.1) (`b89a779`) report `0.2.0-rc.1`. The development branch adds Auto-Start, unquoted numeric lengths and recalculation when you repeat a duration. Look for **Enable Auto-Start** in the menu to distinguish them.
+For a fixed version, [download RC2 and verify its checksum](docs/testing.md). RC2 includes Auto-Start, numeric cycle counts and recalculation when you repeat a duration.
 
 ## Plan your set
 

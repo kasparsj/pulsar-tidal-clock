@@ -1,10 +1,10 @@
 # Rehearse the tagged release candidate on macOS
 
-For normal use follow the [main installation](../README.md). This separate Bash rehearsal checks the RC1 archive at `b89a779`. It does not include Auto-Start, unquoted numeric lengths or repeated duration recalculation. For source tests see [Development](https://github.com/kasparsj/pulsar-tidal-clock/blob/main/DEVELOPMENT.md).
+This Bash rehearsal uses the standalone Clock RC2 archive. For the development version, follow the [main installation](../README.md). For source tests see [Development](https://github.com/kasparsj/pulsar-tidal-clock/blob/main/DEVELOPMENT.md).
 
-[Download Clock and SHA256SUMS](https://github.com/kasparsj/pulsar-tidal-clock/releases/tag/v0.2.0-rc.1) · [GPL-3.0-only](../LICENSE) · [Notices](../NOTICE.md)
+[Download Clock and SHA256SUMS](https://github.com/kasparsj/pulsar-tidal-clock/releases/tag/v0.2.0-rc.2) · [GPL-3.0-only](../LICENSE) · [Notices](../NOTICE.md)
 
-Tested on macOS arm64 with Pulsar 1.133.1, tidalcycles 4.3.0 (default GHCi interpreter), GHCi 9.6.7 and Tidal 1.10.1. The editor integration uses internal APIs. [Changes](../CHANGELOG.md)
+RC1 was tested on macOS arm64 with Pulsar 1.133.1, tidalcycles 4.3.0 (default GHCi interpreter), GHCi 9.6.7 and Tidal 1.10.1. The editor integration uses internal APIs. [Changes](../CHANGELOG.md)
 
 ## Prepare a disposable profile
 
@@ -12,13 +12,13 @@ Download both files into one directory. Start a fresh Bash shell there with Puls
 
 ```bash
 set -eu
-grep '  pulsar-tidal-clock-0\.2\.0-rc\.1\.tgz$' SHA256SUMS | shasum -a 256 -c -
+grep '  pulsar-tidal-clock-0\.2\.0-rc\.2\.tgz$' SHA256SUMS | shasum -a 256 -c -
 profile=$(mktemp -d "${TMPDIR:-/tmp}/clock.XXXXXXXX")
 packages="$profile/.pulsar/packages"
 clock="$packages/pulsar-tidal-clock"
 mkdir -p "$clock"
 cp -R "$HOME/.pulsar/packages/tidalcycles" "$packages/"
-tar -xzf pulsar-tidal-clock-0.2.0-rc.1.tgz --strip-components 1 -C "$clock"
+tar -xzf pulsar-tidal-clock-0.2.0-rc.2.tgz --strip-components 1 -C "$clock"
 mkdir "$profile/bin"
 printf '#!/bin/bash\nexec %q -ignore-dot-ghci "$@"\n' "$(command -v ghci)" > "$profile/bin/ghci"
 chmod 700 "$profile/bin/ghci"
@@ -40,7 +40,7 @@ Before booting, confirm the disposable config, disable SuperDirt autostart, OSC 
 
 Wait for `TEST_STREAM_READY`, choose **Packages → Tidal Clock → Start Clock**, then **Toggle Dashboard**. Check for BPM and advancing cycles. Silent tests cannot verify audio continuity, latency, tails or peer sync.
 
-**With optional [Timeline 0.2.0-rc.1](https://github.com/kasparsj/pulsar-tidal-timeline/blob/v0.2.0-rc.1/docs/installation.md):** follow its isolated installation guide for both archives. Select its generated Silent pair instead of this standalone script. Start Clock manually. Timeline observes only; Clock owns transport commands. Combined testing was silent only. Earlier listening covered standalone Timeline only. Phase 6 timing remained inconclusive; R1's standalone Timeline check saw 6/17 late packets at seven beats per cycle and 0.32 s latency. No live clearance.
+**With optional [Timeline 0.2.0-rc.1](https://github.com/kasparsj/pulsar-tidal-timeline/blob/v0.2.0-rc.1/docs/installation.md):** its installation guide uses the paired RC1 archives. Select its generated Silent pair instead of this standalone script. Start Clock manually. Timeline observes only; Clock owns transport commands. Combined testing was silent only. Earlier listening covered standalone Timeline only. Phase 6 timing remained inconclusive; R1's standalone Timeline check saw 6/17 late packets at seven beats per cycle and 0.32 s latency. No live clearance.
 
 ## Upgrade or remove
 

@@ -196,11 +196,11 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
     await waitFor(() => dashboard?.snapshot.sequence > firstSequence, 'second live update', 3000);
     await waitFor(() => dashboard?.livePosition?.pass > 1, 'real timed set enters another pass', 5000);
     {
-      const { pass, current, seconds, progress, remainingSeconds, overtimeSeconds } = dashboard.livePosition;
+      const { pass, current, seconds, remainingSeconds, overtimeSeconds } = dashboard.livePosition;
       expect(dashboard.passLabel.textContent).toContain(String(pass));
       expect(current).toBeLessThan(dashboard.snapshot.cycle);
       expect(seconds).toBeLessThan(1);
-      expect(progress).toBeLessThan(1);
+      expect(railFraction(current, dashboard.span)).toBeLessThan(1);
       expect(remainingSeconds).toBeGreaterThan(0);
       expect(overtimeSeconds).toBe(0);
       expect(dashboard.startedAt).toBe(origin);

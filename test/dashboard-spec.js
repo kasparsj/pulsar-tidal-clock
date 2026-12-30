@@ -114,6 +114,22 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     expect(api.snapshot()).toBe(null);
   });
 
+  it('expires the transport frame at three seconds and requires a newer heartbeat', () => {
+    const api = clockPackage.provideClock();
+    const frame = api.snapshot();
+    const now = spyOn(Date, 'now').andReturn(frame.sampledAt + 2999);
+    expect(api.snapshot()).toBe(frame);
+    now.andReturn(frame.sampledAt + 3000);
+    expect(api.snapshot()).toBe(null);
+    expect(() => api.request(frame, 'hush')).toThrow();
+    expect(writes.length).toBe(0);
+    clock.update();
+    expect(api.snapshot()).toBe(null);
+    update({ cycle: 172.6 });
+    expect(api.snapshot().sequence).toBe(frame.sequence + 1);
+    expect(api.request(api.snapshot(), 'hush')).toBe('request-0');
+  });
+
   it('renders once when sending an edit after the heartbeat preflight', () => {
     clock.editButtons.cycle.click();
     spyOn(clock, 'render').andCallThrough();
@@ -1725,6 +1741,75 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     stale.hushButton.click();
     expect(send.callCount).toBe(0);
     expect(api.request(api.snapshot(), 'hush')).toBe('new-request');
+    listener.dispose();
+  });
+
+  it('clears focus restoration for retained editors and confirmations on stop', () => {
+    update({ link: true });
+    clock.editButtons.cycle.click();
+    input('10');
+    expect(clock.confirmation).toBeTruthy();
+    const restoreConfirmation = spyOn(clock.confirmation.focus, 'focus');
+    const restoreEditor = spyOn(clock.editButtons.cycle, 'focus');
+    clockPackage.stop();
+    clock.confirmCancel.click();
+    clock.closeEditor(true);
+    expect(restoreConfirmation.callCount).toBe(0);
+    expect(restoreEditor.callCount).toBe(0);
+    expect(clock.editor).toBe(null);
+    expect(clock.confirmation).toBe(null);
+  });
+
+  it('destroys the panel, sends Stop and withdraws even if the tile throws', () => {
+    clockPackage.stop();
+    const { Bridge } = require('../lib/bridge');
+    spyOn(Bridge.prototype, 'read').andCallFake(() => snapshot);
+    const lines = [];
+    spyOn(session, 'writeLine').andCallFake(line => lines.push(line));
+    const notify = spyOn(atom.notifications, 'addWarning');
+    const statusBar = clockPackage.consumeStatusBar({ addRightTile() {
+      return { destroy() { throw new Error('test tile cleanup failure'); } };
+    } });
+    clockPackage.start();
+    const api = clockPackage.provideClock();
+    const seen = [];
+    const listener = api.subscribe(frame => seen.push(frame));
+    const token = clockPackage.token;
+    const panel = clockPackage.dashboard.panel;
+    spyOn(panel, 'destroy').andCallThrough();
+
+    clockPackage.stop();
+
+    expect(panel.destroy.callCount).toBe(1);
+    expect(notify.callCount).toBe(1);
+    expect(lines[1]).toBe('tidalPulsarStop ' + JSON.stringify(token));
+    expect(seen.length).toBe(2);
+    expect(seen[1]).toBe(null);
+    expect(clockPackage.timer).toBe(null);
+    listener.dispose();
+    statusBar.dispose();
+  });
+
+  it('keeps the only replacement started by a withdrawal subscriber', () => {
+    const { Bridge } = require('../lib/bridge');
+    spyOn(Bridge.prototype, 'read').andCallFake(() => snapshot);
+    const launches = [];
+    selectedSession = { ...session, writeLine: line => launches.push(line) };
+    let replacement, timer, startedOnWithdrawal = false;
+    const listener = clockPackage.provideClock().subscribe(frame => {
+      if (frame || startedOnWithdrawal || clockPackage.dashboard) return;
+      startedOnWithdrawal = true;
+      clockPackage.start();
+      replacement = clockPackage.dashboard;
+      timer = clockPackage.timer;
+    });
+
+    clockPackage.start();
+
+    expect(launches.length).toBe(1);
+    expect(replacement.session).toBe(selectedSession);
+    expect(clockPackage.dashboard).toBe(replacement);
+    expect(clockPackage.timer).toBe(timer);
     listener.dispose();
   });
 

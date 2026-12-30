@@ -1,4 +1,5 @@
 'use strict';
+const { railFraction } = require('../lib/position');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -11,35 +12,26 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
   const dispatch = index => atom.commands.dispatch(atom.views.getView(atom.workspace), menu[index].command);
   const ownedChildren = new Set();
   let currentChild;
-  let clock, repl, fixture, validatedFixture, originalRoot, firstSequence, registration, commandId, origin, beforeLink, output = '';
+  let clock, dashboard, repl, fixture, validatedFixture, originalRoot, firstSequence, registration, commandId, origin, beforeLink, output = '';
   const apply = (field, value) => {
-    clock.editButtons[field].click();
-    clock.editorInput.value = value;
-    clock.editorForm.dispatchEvent(new Event('submit', { cancelable: true }));
-    expect(clock.pending).toBeTruthy();
-    commandId = clock.pending.id;
+    dashboard.editButtons[field].click();
+    dashboard.editorInput.value = value;
+    dashboard.editorForm.dispatchEvent(new Event('submit', { cancelable: true }));
+    expect(dashboard.pending).toBeTruthy();
+    commandId = dashboard.pending.id;
   };
-  const setLength = value => {
-    const gear = clock.panel.getItem().querySelector('.tidal-clock-settings-button');
+  const saveSetting = (field, key, value, event = 'input') => {
+    const gear = dashboard.panel.getItem().querySelector('.tidal-clock-settings-button');
     if (gear.getAttribute('aria-expanded') !== 'true') gear.click();
-    clock.lengthInput.value = value;
-    clock.lengthInput.dispatchEvent(new Event('input'));
-    clock.applySettings();
-    expect(atom.config.get('pulsar-tidal-clock.setLength')).toBe(value);
+    field.value = String(value);
+    field.dispatchEvent(new Event(event));
+    dashboard.applySettings();
+    expect(atom.config.get('pulsar-tidal-clock.' + key)).toBe(value);
     gear.click();
   };
-  const setSection = value => {
-    const gear = clock.panel.getItem().querySelector('.tidal-clock-settings-button');
-    if (gear.getAttribute('aria-expanded') !== 'true') gear.click();
-    clock.sectionInput.value = String(value);
-    clock.sectionInput.dispatchEvent(new Event('input'));
-    clock.applySettings();
-    expect(atom.config.get('pulsar-tidal-clock.cyclesPerSection')).toBe(value);
-    gear.click();
-  };
-  const expectSection = size => expect(clock.values.section.textContent)
-    .toBe(String(Math.floor(Math.max(0, clock.snapshot.cycle) / size) + 1));
-  const applied = () => clock.snapshot?.ack?.id === commandId && clock.snapshot.ack.status === 'applied' && !clock.pending;
+  const expectSection = size => expect(dashboard.values.section.textContent)
+    .toBe(String(Math.floor(Math.max(0, dashboard.snapshot.cycle) / size) + 1));
+  const applied = () => dashboard.snapshot?.ack?.id === commandId && dashboard.snapshot.ack.status === 'applied' && !dashboard.pending;
 
   function setup() {
     // The activated package and the specs can have separate JS contexts.
@@ -100,7 +92,7 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
     {
       dispatch(0);
       expect(clock.timer).toBeFalsy();
-      expect(clock.tile).toBeFalsy();
+      expect(clock.dashboard?.tile).toBeFalsy();
     }
     {
       const sibling = path.resolve(__dirname, '../../tidalcycles');
@@ -123,128 +115,123 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
     {
       expect(clock.timer).toBeFalsy();
       dispatch(0);
+      dashboard = clock.dashboard;
       const token = clock.token;
       dispatch(0);
       expect(clock.token).toBe(token);
-      expect(clock.tile).toBeTruthy();
-      expect(clock.session).toBe(repl.ghci);
+      expect(dashboard.tile).toBeTruthy();
+      expect(dashboard.session).toBe(repl.ghci);
       dispatch(2);
-      expect(clock.panel.isVisible()).toBe(true);
+      expect(dashboard.panel.isVisible()).toBe(true);
       dispatch(2);
-      expect(clock.panel.isVisible()).toBe(false);
+      expect(dashboard.panel.isVisible()).toBe(false);
       dispatch(2);
     }
-    await waitFor(() => clock.snapshot?.status === 'online', 'live clock', 10000);
+    await waitFor(() => dashboard?.snapshot?.status === 'online', 'live clock', 10000);
     {
-      firstSequence = clock.snapshot.sequence;
-      expect(clock.snapshot.session.split('-')[1]).toBe(String(currentChild.pid));
-      registration = path.join(fixture, 'ipc', clock.snapshot.session);
-      expect(clock.snapshot.link).toBe(false);
-      expect(clock.snapshot.beatsPerCycle).toBe(4);
+      firstSequence = dashboard.snapshot.sequence;
+      expect(dashboard.snapshot.session.split('-')[1]).toBe(String(currentChild.pid));
+      registration = path.join(fixture, 'ipc', dashboard.snapshot.session);
+      expect(dashboard.snapshot.link).toBe(false);
+      expect(dashboard.snapshot.beatsPerCycle).toBe(4);
       expect(fs.existsSync(registration)).toBe(true);
-      expect(clock.rail.getAttribute('role')).toBe('slider');
-      expect(clock.lengthInput.value).toBe('05:00');
-      expect(clock.sectionInput.value).toBe('8');
-      expect(clock.behaviorInput.value).toBe('passes');
+      expect(dashboard.rail.getAttribute('role')).toBe('slider');
+      expect(dashboard.lengthInput.value).toBe('05:00');
+      expect(dashboard.sectionInput.value).toBe('8');
+      expect(dashboard.behaviorInput.value).toBe('passes');
       expectSection(8);
-      expect(clock.toggle.title).toBe('Elapsed: 00:00');
-      origin = clock.startedAt;
+      expect(dashboard.toggle.title).toBe('Elapsed: 00:00');
+      origin = dashboard.startedAt;
       repl.ghci.writeLine('setLength "0:01" >> setCyclesPerSection "8 16 8 32"');
     }
     {
-      beforeLink = clock.snapshot.cycle;
-      expect(clock.linkButton.textContent).toBe('Link off');
-      clock.linkButton.click();
-      commandId = clock.pending.id;
+      beforeLink = dashboard.snapshot.cycle;
+      expect(dashboard.linkButton.textContent).toBe('Link off');
+      dashboard.linkButton.click();
+      commandId = dashboard.pending.id;
     }
-    await waitFor(() => applied() && clock.snapshot.link === true, 'Link enabled by dashboard', 10000);
+    await waitFor(() => applied() && dashboard?.snapshot.link === true, 'Link enabled by dashboard', 10000);
     {
-      expect(clock.linkButton.textContent).toBe('Link on');
-      expect(clock.session).toBe(repl.ghci);
-      expect(clock.snapshot.cycle).toBeGreaterThan(beforeLink);
-      expect(clock.startedAt).toBe(origin);
+      expect(dashboard.linkButton.textContent).toBe('Link on');
+      expect(dashboard.session).toBe(repl.ghci);
+      expect(dashboard.snapshot.cycle).toBeGreaterThan(beforeLink);
+      expect(dashboard.startedAt).toBe(origin);
       repl.ghci.writeLine('streamDisableLink tidal');
     }
-    await waitFor(() => clock.snapshot.link === false, 'direct Tidal Link disable readback', 10000);
+    await waitFor(() => dashboard?.snapshot.link === false, 'direct Tidal Link disable readback', 10000);
     {
-      expect(clock.linkButton.textContent).toBe('Link off');
+      expect(dashboard.linkButton.textContent).toBe('Link off');
       dispatch(5);
-      commandId = clock.pending.id;
+      commandId = dashboard.pending.id;
     }
-    await waitFor(() => applied() && clock.snapshot.link === true, 'Link enabled by command', 10000);
+    await waitFor(() => applied() && dashboard?.snapshot.link === true, 'Link enabled by command', 10000);
     {
-      clock.linkButton.click();
-      commandId = clock.pending.id;
+      dashboard.linkButton.click();
+      commandId = dashboard.pending.id;
     }
-    await waitFor(() => applied() && clock.snapshot.link === false, 'Link disabled by dashboard', 10000);
+    await waitFor(() => applied() && dashboard?.snapshot.link === false, 'Link disabled by dashboard', 10000);
     {
-      expect(clock.startedAt).toBe(origin);
-      expect(clock.session).toBe(repl.ghci);
-      expect(clock.snapshot.cycle).toBeGreaterThan(beforeLink);
-      expect(path.join(fixture, 'ipc', clock.snapshot.session)).toBe(registration);
+      expect(dashboard.startedAt).toBe(origin);
+      expect(dashboard.session).toBe(repl.ghci);
+      expect(dashboard.snapshot.cycle).toBeGreaterThan(beforeLink);
+      expect(path.join(fixture, 'ipc', dashboard.snapshot.session)).toBe(registration);
     }
-    await waitFor(() => clock.lengthInput.value === '00:01', 'duration from Tidal', 5000);
-    await waitFor(() => clock.sectionInput.value === '8 16 8 32', 'section pattern from Tidal', 5000);
+    await waitFor(() => dashboard.lengthInput.value === '00:01', 'duration from Tidal', 5000);
+    await waitFor(() => dashboard.sectionInput.value === '8 16 8 32', 'section pattern from Tidal', 5000);
     {
       expect(atom.config.get('pulsar-tidal-clock.cyclesPerSection')).toBe('8 16 8 32');
-      setSection('4 12');
+      saveSetting(dashboard.sectionInput, 'cyclesPerSection', '4 12');
       repl.ghci.writeLine('setCyclesPerSection 8');
     }
-    await waitFor(() => clock.sectionInput.value === '8', 'fixed section size from Tidal', 5000);
-    await waitFor(() => clock.snapshot.sequence > firstSequence, 'second live update', 3000);
-    await waitFor(() => clock.livePosition?.pass > 1, 'real timed set enters another pass', 5000);
+    await waitFor(() => dashboard.sectionInput.value === '8', 'fixed section size from Tidal', 5000);
+    await waitFor(() => dashboard?.snapshot.sequence > firstSequence, 'second live update', 3000);
+    await waitFor(() => dashboard?.livePosition?.pass > 1, 'real timed set enters another pass', 5000);
     {
-      const { pass, current, seconds, progress, remainingSeconds, overtimeSeconds } = clock.livePosition;
-      expect(clock.passLabel.textContent).toContain(String(pass));
-      expect(current).toBeLessThan(clock.snapshot.cycle);
+      const { pass, current, seconds, remainingSeconds, overtimeSeconds } = dashboard.livePosition;
+      expect(dashboard.passLabel.textContent).toContain(String(pass));
+      expect(current).toBeLessThan(dashboard.snapshot.cycle);
       expect(seconds).toBeLessThan(1);
-      expect(progress).toBeLessThan(1);
+      expect(railFraction(current, dashboard.span)).toBeLessThan(1);
       expect(remainingSeconds).toBeGreaterThan(0);
       expect(overtimeSeconds).toBe(0);
-      expect(clock.startedAt).toBe(origin);
-      expect(clock.pending).toBe(null);
+      expect(dashboard.startedAt).toBe(origin);
+      expect(dashboard.pending).toBe(null);
 
-      const gear = clock.panel.getItem().querySelector('.tidal-clock-settings-button');
-      if (gear.getAttribute('aria-expanded') !== 'true') gear.click();
-      clock.behaviorInput.value = 'overtime';
-      clock.behaviorInput.dispatchEvent(new Event('change'));
-      clock.applySettings();
-      expect(atom.config.get('pulsar-tidal-clock.endBehavior')).toBe('overtime');
-      gear.click();
+      saveSetting(dashboard.behaviorInput, 'endBehavior', 'overtime', 'change');
     }
-    await waitFor(() => clock.livePosition?.seconds > 1, 'real timed set reaches overtime', 5000);
+    await waitFor(() => dashboard?.livePosition?.seconds > 1, 'real timed set reaches overtime', 5000);
     {
-      expect(clock.livePosition.progress).toBe(1);
-      expect(clock.livePosition.remainingSeconds).toBe(0);
-      expect(clock.livePosition.overtimeSeconds).toBeGreaterThan(0);
-      expect(clock.startedAt).toBe(origin);
-      expect(clock.pending).toBe(null);
-      expect(clock.hushButton.disabled).toBe(false);
-      setLength('05:00');
+      expect(railFraction(dashboard.livePosition.current, dashboard.span)).toBe(1);
+      expect(dashboard.livePosition.remainingSeconds).toBe(0);
+      expect(dashboard.livePosition.overtimeSeconds).toBeGreaterThan(0);
+      expect(dashboard.startedAt).toBe(origin);
+      expect(dashboard.pending).toBe(null);
+      expect(dashboard.hushButton.disabled).toBe(false);
+      saveSetting(dashboard.lengthInput, 'setLength', '05:00');
     }
     let previewCycle;
     {
       document.getElementById('jasmine-content').appendChild(atom.views.getView(atom.workspace));
-      const rect = clock.rail.getBoundingClientRect();
+      const rect = dashboard.rail.getBoundingClientRect();
       expect(rect.width).toBeGreaterThan(0);
       const clientX = rect.left + rect.width / 2;
-      clock.rail.dispatchEvent(new MouseEvent('mousemove', { clientX }));
-      previewCycle = Number(clock.hoverLabel.textContent.split('Cycle ')[1]);
+      dashboard.rail.dispatchEvent(new MouseEvent('mousemove', { clientX }));
+      previewCycle = Number(dashboard.hoverLabel.textContent.split('Cycle ')[1]);
       expect(previewCycle).toBeGreaterThan(0);
-      clock.rail.dispatchEvent(new MouseEvent('click', { clientX }));
-      commandId = clock.pending.id;
+      dashboard.rail.dispatchEvent(new MouseEvent('click', { clientX }));
+      commandId = dashboard.pending.id;
     }
     await waitFor(() => applied(), 'real timed bar seek acknowledgement', 13000);
     {
-      expect(Math.abs(clock.snapshot.cycle - previewCycle)).toBeLessThan(2);
-      expect(parseFloat(clock.playhead.style.left)).toBeGreaterThan(45);
-      expect(clock.startedAt).toBe(origin);
+      expect(Math.abs(dashboard.snapshot.cycle - previewCycle)).toBeLessThan(2);
+      expect(parseFloat(dashboard.playhead.style.left)).toBeGreaterThan(45);
+      expect(dashboard.startedAt).toBe(origin);
       apply('bpm', '128');
     }
     await waitFor(() => applied(), 'real Tidal BPM acknowledgement', 13000);
     {
-      expect(Number(clock.values.bpm.textContent)).toBe(128);
-      expect(clock.startedAt).toBe(origin);
+      expect(Number(dashboard.values.bpm.textContent)).toBe(128);
+      expect(dashboard.startedAt).toBe(origin);
       repl.ghci.writeLine('streamGetBPM tidal >>= \\b -> putStrLn ("TEST_BPM " ++ show (realToFrac b :: Double))');
       // Submit the next command immediately after the terminal ack, with no UI delay.
       apply('cycle', '160');
@@ -252,28 +239,28 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
     await waitFor(() => output.includes('TEST_BPM 128.0'), 'independent GHCi BPM sample', 5000);
     await waitFor(() => applied(), 'real Tidal seek acknowledgement', 13000);
     {
-      expect(clock.snapshot.cycle).toBeGreaterThan(159);
-      expect(clock.snapshot.cycle).toBeLessThan(162);
+      expect(dashboard.snapshot.cycle).toBeGreaterThan(159);
+      expect(dashboard.snapshot.cycle).toBeLessThan(162);
       expectSection(8);
-      expect(clock.startedAt).toBe(origin);
-      expect(clock.livePosition.seconds).toBeGreaterThan(298);
+      expect(dashboard.startedAt).toBe(origin);
+      expect(dashboard.livePosition.seconds).toBeGreaterThan(298);
       expect(performance.now() - origin).toBeLessThan(60000);
       repl.ghci.writeLine('setLength 200');
     }
-    await waitFor(() => clock.span === 200, 'cycle length from Tidal', 5000);
+    await waitFor(() => dashboard?.span === 200, 'cycle length from Tidal', 5000);
     {
       expect(atom.config.get('pulsar-tidal-clock.setLength')).toBe('200');
-      expect(clock.behaviorInput.value).toBe('overtime');
-      expect(clock.rail.getAttribute('role')).toBe('slider');
-      expect(clock.suffixes.cycle.textContent).toBe('/ 200');
-      expect(clock.livePosition.progress).toBeGreaterThan(0.79);
-      expect(clock.livePosition.progress).toBeLessThan(0.82);
-      expect(clock.livePosition.totalSeconds).toBe(375);
+      expect(dashboard.behaviorInput.value).toBe('overtime');
+      expect(dashboard.rail.getAttribute('role')).toBe('slider');
+      expect(dashboard.suffixes.cycle.textContent).toBe('/ 200');
+      expect(railFraction(dashboard.livePosition.current, dashboard.span)).toBeGreaterThan(0.79);
+      expect(railFraction(dashboard.livePosition.current, dashboard.span)).toBeLessThan(0.82);
+      expect(dashboard.livePosition.totalSeconds).toBe(375);
       expectSection(8);
-      setSection(16);
+      saveSetting(dashboard.sectionInput, 'cyclesPerSection', 16);
       expectSection(16);
-      expect(clock.pending).toBe(null);
-      expect(clock.startedAt).toBe(origin);
+      expect(dashboard.pending).toBe(null);
+      expect(dashboard.startedAt).toBe(origin);
       repl.ghci.writeLine('streamGetNow tidal >>= \\c -> putStrLn ("TEST_CYCLE " ++ show (realToFrac c :: Double))');
     }
     await waitFor(() => /TEST_CYCLE [\d.]+/.test(output), 'independent GHCi cycle sample', 5000);
@@ -282,109 +269,109 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
       expect(realCycle).toBeGreaterThan(159);
       expect(realCycle).toBeLessThan(164);
     }
-    await waitFor(() => clock.snapshot?.cycle > 160.1, 'sample in current section before adjacent seek', 5000);
+    await waitFor(() => dashboard?.snapshot?.cycle > 160.1, 'sample in current section before adjacent seek', 5000);
     {
-      const next = clock.panel.getItem().querySelector('[aria-label="Next section"]');
+      const next = dashboard.panel.getItem().querySelector('[aria-label="Next section"]');
       expect(next.disabled).toBe(false);
       next.click();
-      expect(clock.pending).toBeTruthy();
-      commandId = clock.pending.id;
+      expect(dashboard.pending).toBeTruthy();
+      commandId = dashboard.pending.id;
     }
     await waitFor(() => applied(), 'real adjacent-section seek acknowledgement', 13000);
     {
-      expect(parseFloat(clock.playhead.style.left)).toBeGreaterThan(87);
-      expect(clock.snapshot.cycle).toBeGreaterThan(175);
-      expect(clock.snapshot.cycle).toBeLessThan(178);
+      expect(parseFloat(dashboard.playhead.style.left)).toBeGreaterThan(87);
+      expect(dashboard.snapshot.cycle).toBeGreaterThan(175);
+      expect(dashboard.snapshot.cycle).toBeLessThan(178);
       expectSection(16);
-      expect(clock.startedAt).toBe(origin);
-      clock.rail.dispatchEvent(new KeyboardEvent('keydown', { key: 'End' }));
-      expect(clock.pending).toBeTruthy();
-      commandId = clock.pending.id;
+      expect(dashboard.startedAt).toBe(origin);
+      dashboard.rail.dispatchEvent(new KeyboardEvent('keydown', { key: 'End' }));
+      expect(dashboard.pending).toBeTruthy();
+      commandId = dashboard.pending.id;
     }
     await waitFor(() => applied(), 'real cycle rail endpoint seek acknowledgement', 13000);
-    await waitFor(() => clock.snapshot?.cycle > 200, 'real cycle set continues into overtime', 5000);
+    await waitFor(() => dashboard?.snapshot?.cycle > 200, 'real cycle set continues into overtime', 5000);
     {
-      expect(clock.livePosition.progress).toBe(1);
-      expect(clock.livePosition.remainingSeconds).toBe(0);
-      expect(clock.livePosition.overtimeSeconds).toBeGreaterThan(0);
+      expect(railFraction(dashboard.livePosition.current, dashboard.span)).toBe(1);
+      expect(dashboard.livePosition.remainingSeconds).toBe(0);
+      expect(dashboard.livePosition.overtimeSeconds).toBeGreaterThan(0);
       expectSection(16);
-      expect(clock.startedAt).toBe(origin);
+      expect(dashboard.startedAt).toBe(origin);
       apply('position', '01:00');
     }
     await waitFor(() => applied(), 'musical time seek acknowledgement', 13000);
     {
-      expect(clock.snapshot.cycle).toBeGreaterThan(31.9);
-      expect(clock.snapshot.cycle).toBeLessThan(34);
-      expect(clock.startedAt).toBe(origin);
-      expect(clock.livePosition.remainingSeconds).toBeGreaterThan(310);
-      clock.hushButton.click();
-      expect(clock.pending).toBeTruthy();
-      commandId = clock.pending.id;
+      expect(dashboard.snapshot.cycle).toBeGreaterThan(31.9);
+      expect(dashboard.snapshot.cycle).toBeLessThan(34);
+      expect(dashboard.startedAt).toBe(origin);
+      expect(dashboard.livePosition.remainingSeconds).toBeGreaterThan(310);
+      dashboard.hushButton.click();
+      expect(dashboard.pending).toBeTruthy();
+      commandId = dashboard.pending.id;
     }
     await waitFor(() => applied(), 'real Tidal Hush acknowledgement', 13000);
     {
-      expect(clock.startedAt).toBe(origin);
-      setLength('05:00');
-      expect(clock.startedAt).toBe(origin);
-      clock.resetButton.click();
-      expect(clock.pending).toBeTruthy();
-      commandId = clock.pending.id;
+      expect(dashboard.startedAt).toBe(origin);
+      saveSetting(dashboard.lengthInput, 'setLength', '05:00');
+      expect(dashboard.startedAt).toBe(origin);
+      dashboard.resetButton.click();
+      expect(dashboard.pending).toBeTruthy();
+      commandId = dashboard.pending.id;
     }
     await waitFor(() => applied(), 'real dashboard Reset acknowledgement', 13000);
     {
-      expect(clock.startedAt).toBeGreaterThan(origin);
-      expect(clock.livePosition.seconds).toBeLessThan(2);
-      expect(clock.snapshot.cycle).toBeLessThan(2);
-      expect(clock.values.section.textContent).toBe('1');
-      origin = clock.startedAt;
+      expect(dashboard.startedAt).toBeGreaterThan(origin);
+      expect(dashboard.livePosition.seconds).toBeLessThan(2);
+      expect(dashboard.snapshot.cycle).toBeLessThan(2);
+      expect(dashboard.values.section.textContent).toBe('1');
+      origin = dashboard.startedAt;
       dispatch(1);
-      expect(clock.tile).toBeFalsy();
-      expect(clock.panel).toBeFalsy();
+      expect(clock.dashboard?.tile).toBeFalsy();
+      expect(clock.dashboard?.panel).toBeFalsy();
       repl.ghci.writeLine('streamGetNow tidal >>= print >> putStrLn "TEST_STILL_LIVE"');
     }
     await waitFor(() => !fs.existsSync(registration), 'bridge registration cleanup', 5000);
     await waitFor(() => output.includes('TEST_STILL_LIVE'), 'stream after stop', 5000);
     dispatch(0);
-    await waitFor(() => clock.snapshot?.status === 'online', 'restarted clock', 10000);
+    await waitFor(() => clock.dashboard?.snapshot?.status === 'online', 'restarted clock', 10000);
+    dashboard = clock.dashboard;
     {
-      expect(path.join(fixture, 'ipc', clock.snapshot.session)).not.toBe(registration);
-      expect(clock.startedAt).toBeGreaterThan(origin);
-      expect(clock.toggle.title).toBe('Elapsed: 00:00');
-      expect(clock.lengthInput.value).toBe('05:00');
-      expect(clock.sectionInput.value).toBe('16');
-      expect(clock.behaviorInput.value).toBe('overtime');
+      expect(path.join(fixture, 'ipc', dashboard.snapshot.session)).not.toBe(registration);
+      expect(dashboard.startedAt).toBeGreaterThan(origin);
+      expect(dashboard.toggle.title).toBe('Elapsed: 00:00');
+      expect(dashboard.lengthInput.value).toBe('05:00');
+      expect(dashboard.sectionInput.value).toBe('16');
+      expect(dashboard.behaviorInput.value).toBe('overtime');
       expectSection(16);
     }
     await shutdownChild(currentChild);
-    await waitFor(() => !clock.timer && !clock.tile && !clock.panel, 'cleanup after session exit', 5000);
+    await waitFor(() => !clock.timer && !clock.dashboard?.tile && !clock.dashboard?.panel, 'cleanup after session exit', 5000);
     {
-      expect(clock.session).toBe(null);
-      expect(clock.bridge).toBe(null);
+      expect(clock.dashboard).toBe(null);
       dispatch(3);
       expect(atom.config.get('pulsar-tidal-clock.startOnBoot')).toBe(true);
       startOwned();
     }
-    await waitFor(() => clock.snapshot?.status === 'online', 'automatic clock on boot', 15000);
+    await waitFor(() => clock.dashboard?.snapshot?.status === 'online', 'automatic clock on boot', 15000);
     {
       dispatch(1);
-      expect(clock.session).toBe(null);
+      expect(clock.dashboard).toBe(null);
     }
     await delay(1100);
     {
-      expect(clock.session).toBe(null);
+      expect(clock.dashboard).toBe(null);
     }
     await shutdownChild(currentChild);
     startOwned();
-    await waitFor(() => clock.session === repl.ghci && clock.snapshot?.status === 'online', 'automatic clock on reboot', 15000);
+    await waitFor(() => clock.dashboard?.session === repl.ghci && clock.dashboard?.snapshot?.status === 'online', 'automatic clock on reboot', 15000);
     {
       dispatch(4);
       expect(atom.config.get('pulsar-tidal-clock.startOnBoot')).toBe(false);
-      expect(clock.session).toBe(repl.ghci);
+      expect(clock.dashboard.session).toBe(repl.ghci);
     }
     await shutdownChild(currentChild);
     { output = ''; startOwned(); }
     await waitFor(() => output.includes('TEST_STREAM_READY'), 'silent boot after removal', 15000);
     await delay(1100);
-    expect(clock.session).toBe(null);
+    expect(clock.dashboard).toBe(null);
   }, cleanup, () => [...ownedChildren].map(childDetails).join('\n'), 600000));
 });

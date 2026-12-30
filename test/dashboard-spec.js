@@ -117,9 +117,9 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
   it('expires the transport frame at three seconds and requires a newer heartbeat', () => {
     const api = clockPackage.provideClock();
     const frame = api.snapshot();
-    const now = spyOn(Date, 'now').andReturn(frame.sampledAt + 2999);
+    Date.now.andReturn(frame.sampledAt + 2999);
     expect(api.snapshot()).toBe(frame);
-    now.andReturn(frame.sampledAt + 3000);
+    Date.now.andReturn(frame.sampledAt + 3000);
     expect(api.snapshot()).toBe(null);
     expect(() => api.request(frame, 'hush')).toThrow();
     expect(writes.length).toBe(0);

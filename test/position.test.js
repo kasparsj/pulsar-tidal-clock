@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { position, mmss, parseSetLength, parseCyclesPerSection, sectionPlan, railSpan, seekTarget, railFraction, motionAnchor, frameCycle, beatInCycle, numberInput, MAX_CYCLE, MIN_BPM, MAX_BPM } = require('../lib/position');
+const { position, mmss, parseSetLength, sectionPlan, railSpan, seekTarget, railFraction, motionAnchor, frameCycle, beatInCycle, numberInput, MAX_CYCLE, MIN_BPM, MAX_BPM } = require('../lib/position');
 
 const config = (length, bpm = 128, beatsPerCycle = 4) => ({
   ...parseSetLength(length), bpm, beatsPerCycle
@@ -143,11 +143,11 @@ test('reject invalid, malformed and overflowing position or tempo edits and samp
 });
 
 test('absolute sections start at one, change on cycle boundaries and never wrap', () => {
-  assert.equal(parseCyclesPerSection(' 8 '), 8);
-  assert.equal(parseCyclesPerSection(1), 1);
-  assert.equal(parseCyclesPerSection(1000000), 1000000);
+  assert.equal(sectionPlan(' 8 ').value, 8);
+  assert.equal(sectionPlan(1).value, 1);
+  assert.equal(sectionPlan(1000000).value, 1000000);
   for (const bad of [0, -1, 1.5, '8.0', '1e2', '8x', '', Infinity, NaN, 1000001, null]) {
-    assert.throws(() => parseCyclesPerSection(bad));
+    assert.throws(() => sectionPlan(bad));
   }
   for (const [cycle, section] of [[-0.1, 1], [0, 1], [7.999, 1], [8, 2], [15.999, 2], [16, 3], [48, 7], [500, 63]]) {
     assert.equal(sectionPlan(8).at(cycle).index, section);
@@ -157,7 +157,6 @@ test('absolute sections start at one, change on cycle boundaries and never wrap'
 });
 
 test('section lookup repeats, seeks backwards and counts only starts inside the span', () => {
-  const { sectionPlan } = require('../lib/position');
   const plan = sectionPlan(' 08  16 8 32 ');
   assert.equal(plan.value, '8 16 8 32');
   assert.deepEqual(plan.at(20.5), { index: 2, start: 8, end: 24, bar: 13, size: 16 });

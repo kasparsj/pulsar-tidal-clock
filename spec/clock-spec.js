@@ -20,22 +20,13 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
     expect(dashboard.pending).toBeTruthy();
     commandId = dashboard.pending.id;
   };
-  const setLength = value => {
+  const saveSetting = (field, key, value, event = 'input') => {
     const gear = dashboard.panel.getItem().querySelector('.tidal-clock-settings-button');
     if (gear.getAttribute('aria-expanded') !== 'true') gear.click();
-    dashboard.lengthInput.value = value;
-    dashboard.lengthInput.dispatchEvent(new Event('input'));
+    field.value = String(value);
+    field.dispatchEvent(new Event(event));
     dashboard.applySettings();
-    expect(atom.config.get('pulsar-tidal-clock.setLength')).toBe(value);
-    gear.click();
-  };
-  const setSection = value => {
-    const gear = dashboard.panel.getItem().querySelector('.tidal-clock-settings-button');
-    if (gear.getAttribute('aria-expanded') !== 'true') gear.click();
-    dashboard.sectionInput.value = String(value);
-    dashboard.sectionInput.dispatchEvent(new Event('input'));
-    dashboard.applySettings();
-    expect(atom.config.get('pulsar-tidal-clock.cyclesPerSection')).toBe(value);
+    expect(atom.config.get('pulsar-tidal-clock.' + key)).toBe(value);
     gear.click();
   };
   const expectSection = size => expect(dashboard.values.section.textContent)
@@ -189,7 +180,7 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
     await waitFor(() => dashboard.sectionInput.value === '8 16 8 32', 'section pattern from Tidal', 5000);
     {
       expect(atom.config.get('pulsar-tidal-clock.cyclesPerSection')).toBe('8 16 8 32');
-      setSection('4 12');
+      saveSetting(dashboard.sectionInput, 'cyclesPerSection', '4 12');
       repl.ghci.writeLine('setCyclesPerSection 8');
     }
     await waitFor(() => dashboard.sectionInput.value === '8', 'fixed section size from Tidal', 5000);
@@ -206,13 +197,7 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
       expect(dashboard.startedAt).toBe(origin);
       expect(dashboard.pending).toBe(null);
 
-      const gear = dashboard.panel.getItem().querySelector('.tidal-clock-settings-button');
-      if (gear.getAttribute('aria-expanded') !== 'true') gear.click();
-      dashboard.behaviorInput.value = 'overtime';
-      dashboard.behaviorInput.dispatchEvent(new Event('change'));
-      dashboard.applySettings();
-      expect(atom.config.get('pulsar-tidal-clock.endBehavior')).toBe('overtime');
-      gear.click();
+      saveSetting(dashboard.behaviorInput, 'endBehavior', 'overtime', 'change');
     }
     await waitFor(() => dashboard?.livePosition?.seconds > 1, 'real timed set reaches overtime', 5000);
     {
@@ -222,7 +207,7 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
       expect(dashboard.startedAt).toBe(origin);
       expect(dashboard.pending).toBe(null);
       expect(dashboard.hushButton.disabled).toBe(false);
-      setLength('05:00');
+      saveSetting(dashboard.lengthInput, 'setLength', '05:00');
     }
     let previewCycle;
     {
@@ -272,7 +257,7 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
       expect(railFraction(dashboard.livePosition.current, dashboard.span)).toBeLessThan(0.82);
       expect(dashboard.livePosition.totalSeconds).toBe(375);
       expectSection(8);
-      setSection(16);
+      saveSetting(dashboard.sectionInput, 'cyclesPerSection', 16);
       expectSection(16);
       expect(dashboard.pending).toBe(null);
       expect(dashboard.startedAt).toBe(origin);
@@ -326,7 +311,7 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
     await waitFor(() => applied(), 'real Tidal Hush acknowledgement', 13000);
     {
       expect(dashboard.startedAt).toBe(origin);
-      setLength('05:00');
+      saveSetting(dashboard.lengthInput, 'setLength', '05:00');
       expect(dashboard.startedAt).toBe(origin);
       dashboard.resetButton.click();
       expect(dashboard.pending).toBeTruthy();

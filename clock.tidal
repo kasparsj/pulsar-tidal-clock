@@ -241,22 +241,20 @@ let pulsarMillis :: IO Integer
                     let updated = fmap (\x -> x {psPattern = silence,psHistory = silence : psHistory x}) patterns
                     PulsarThread.putMVar (sPMapMV stream) updated `PulsarException.onException` PulsarThread.putMVar (sPMapMV stream) patterns
                     return (Right ())
-            _ -> PulsarThread.withMVar linkLock $ \_ -> case action of
-                _ | isLinkCommand action -> do
-                  allowed <- dispatchAllowed deadline expected basisLink basisRevision action
-                  if not allowed then return expired else do
-                    if action == "link-enable" then streamEnableLink stream else streamDisableLink stream
-                    return (Right ())
-                _ -> do
-                  allowed <- dispatchAllowed deadline expected basisLink basisRevision action
-                  if not allowed then return expired else PulsarSTM.atomically $ do
-                    -- Atomic nonwaiting variant of tidal-link 1.2.0 setClock/setBPM.
-                    let slot = PulsarClock.rAction (sClockRef stream)
-                        desired = if action == "bpm" then PulsarClock.SetTempo (toRational value) else PulsarClock.SetCycle (toRational value)
-                    current <- PulsarSTM.readTVar slot
-                    case current of
-                      PulsarClock.NoAction -> PulsarSTM.writeTVar slot desired >> return (Right ())
-                      _ -> return (Left "Tidal scheduler action slot is busy; command rejected")
+            _ -> PulsarThread.withMVar linkLock $ \_ -> do
+              allowed <- dispatchAllowed deadline expected basisLink basisRevision action
+              if not allowed then return expired
+                else if isLinkCommand action then do
+                  if action == "link-enable" then streamEnableLink stream else streamDisableLink stream
+                  return (Right ())
+                else PulsarSTM.atomically $ do
+                  -- Atomic nonwaiting variant of tidal-link 1.2.0 setClock/setBPM.
+                  let slot = PulsarClock.rAction (sClockRef stream)
+                      desired = if action == "bpm" then PulsarClock.SetTempo (toRational value) else PulsarClock.SetCycle (toRational value)
+                  current <- PulsarSTM.readTVar slot
+                  case current of
+                    PulsarClock.NoAction -> PulsarSTM.writeTVar slot desired >> return (Right ())
+                    _ -> return (Left "Tidal scheduler action slot is busy; command rejected")
           run id deadline expected basisLink basisRevision action value = do
             ok <- controllable
             now <- pulsarMillis

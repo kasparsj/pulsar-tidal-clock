@@ -1,4 +1,5 @@
 'use strict';
+const { railFraction } = require('../lib/position');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -214,7 +215,7 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
     }
     await waitFor(() => clock.livePosition?.seconds > 1, 'real timed set reaches overtime', 5000);
     {
-      expect(clock.livePosition.progress).toBe(1);
+      expect(railFraction(clock.livePosition.current, clock.span)).toBe(1);
       expect(clock.livePosition.remainingSeconds).toBe(0);
       expect(clock.livePosition.overtimeSeconds).toBeGreaterThan(0);
       expect(clock.startedAt).toBe(origin);
@@ -266,8 +267,8 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
       expect(clock.behaviorInput.value).toBe('overtime');
       expect(clock.rail.getAttribute('role')).toBe('slider');
       expect(clock.suffixes.cycle.textContent).toBe('/ 200');
-      expect(clock.livePosition.progress).toBeGreaterThan(0.79);
-      expect(clock.livePosition.progress).toBeLessThan(0.82);
+      expect(railFraction(clock.livePosition.current, clock.span)).toBeGreaterThan(0.79);
+      expect(railFraction(clock.livePosition.current, clock.span)).toBeLessThan(0.82);
       expect(clock.livePosition.totalSeconds).toBe(375);
       expectSection(8);
       setSection(16);
@@ -304,7 +305,7 @@ describe('Tidal Clock with a local, silent GHCi stream', () => {
     await waitFor(() => applied(), 'real cycle rail endpoint seek acknowledgement', 13000);
     await waitFor(() => clock.snapshot?.cycle > 200, 'real cycle set continues into overtime', 5000);
     {
-      expect(clock.livePosition.progress).toBe(1);
+      expect(railFraction(clock.livePosition.current, clock.span)).toBe(1);
       expect(clock.livePosition.remainingSeconds).toBe(0);
       expect(clock.livePosition.overtimeSeconds).toBeGreaterThan(0);
       expectSection(16);

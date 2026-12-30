@@ -1796,6 +1796,32 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     listener.dispose();
   });
 
+  it('blocks a withdrawal subscriber from restarting Clock during deactivation', () => {
+    clockPackage.stop();
+    stubHeartbeat();
+    const lines = captureSessionWrites();
+    clockPackage.start();
+    const token = clockPackage.token;
+    const api = clockPackage.provideClock();
+    expect(api.snapshot()).toBeTruthy();
+    let attempted = false;
+    api.subscribe(frame => {
+      if (frame || attempted) return;
+      attempted = true;
+      clockPackage.start();
+    });
+
+    clockPackage.deactivate();
+
+    expect(attempted).toBe(true);
+    expect(lines.length).toBe(2);
+    expect(lines[1]).toBe('tidalPulsarStop ' + JSON.stringify(token));
+    expect(api.snapshot()).toBe(null);
+    expect(clockPackage.dashboard).toBe(null);
+    expect(clockPackage.timer).toBe(null);
+    expect(clockPackage.token).toBe(null);
+  });
+
   it('rejects a stale selected session immediately before dispatch', () => {
     selectedSession = null;
     clock.hushButton.click();

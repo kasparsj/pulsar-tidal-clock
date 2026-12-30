@@ -1,3 +1,10 @@
+# 0.2.0-rc.4 · Release candidate
+
+- Each Clock session starts with a fresh dashboard. Controls and confirmations from a stopped session cannot send commands to its replacement.
+- Stop Clock now closes the panel and requests bridge shutdown even if the status bar tile fails to close. Disabling the package prevents transport subscribers from restarting Clock during shutdown.
+- Clock checks Link state again before dispatching tempo, position and Link changes. Hush remains available when Link state is unknown.
+- **Link timing** — Devices can agree on tempo while their audio beats differ. Check the timing of your SuperDirt target and audio setup before performing. Clock leaves your boot settings unchanged.
+
 # 0.2.0-rc.3 · Release candidate
 
 - Click **Link** on the dashboard or use **Enable**, **Disable** or **Toggle Ableton Link** in the Tidal Clock menu. Switching keeps the current score running.

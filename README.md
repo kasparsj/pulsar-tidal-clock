@@ -22,7 +22,7 @@ ppm install kasparsj/pulsar-tidal-clock -b main
 
 **Close** hides the dashboard. **Stop Clock** removes it and stops Clock while Tidal keeps playing. For automatic starts on boot and reboot, choose **Enable Auto-Start** in the same Tidal Clock menu. It’s off by default. **Disable Auto-Start** affects future boots.
 
-For a fixed version, [download RC3 and verify its checksum](docs/testing.md). RC3 lets you switch Ableton Link while the score keeps playing. When upgrading, stop Clock and start a fresh interpreter once.
+For a fixed version, [download RC4 and verify its checksum](docs/testing.md). RC4 gives each Clock session a fresh dashboard. When upgrading, stop Clock and start a fresh interpreter once.
 
 ## Plan your set
 

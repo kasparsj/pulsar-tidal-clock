@@ -112,6 +112,15 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     expect(api.snapshot()).toBe(null);
   });
 
+  it('renders once when sending an edit after the heartbeat preflight', () => {
+    clock.editButtons.cycle.click();
+    spyOn(clock, 'render').andCallThrough();
+    input('10');
+    expect(writes.length).toBe(1);
+    expect(clock.editorForm.hidden).toBe(true);
+    expect(clock.render.callCount).toBe(2);
+  });
+
   it('uses the live Link readback for the native toggle and never optimistically flips it', () => {
     const control = clock.linkButton;
     expect(control.tagName).toBe('BUTTON');

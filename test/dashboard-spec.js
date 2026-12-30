@@ -45,6 +45,7 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
   };
   const pointer = (type, clientX) => clock.rail.dispatchEvent(new MouseEvent(type, { clientX }));
   const playhead = () => parseFloat(clock.playhead.style.left);
+  const fill = () => parseFloat(clock.progress.style.width);
   const railKey = key => clock.rail.dispatchEvent(new KeyboardEvent('keydown', { key }));
   const sectionArrow = direction => clock.panel.getItem().querySelector('[aria-label="' + direction + ' section"]');
   const caption = key => clock.values[key].closest('.tidal-clock-metric').querySelector('.tidal-clock-caption').textContent;
@@ -220,7 +221,7 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     expect(clock.toggle.textContent).toContain(' · 04:00 ');
     expect(clock.toggle.title).toBe('Elapsed: 02:00');
     expect(playhead()).toBeCloseTo(20, 0);
-    expect(parseFloat(clock.progress.style.width)).toBe(playhead());
+    expect(fill()).toBe(playhead());
     clock.editButtons.cycle.click();
     input('24');
     ack(writes[1].id, 'applied');
@@ -434,7 +435,7 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     expect(clock.livePosition.pass).toBe(1);
     expect(playhead()).toBeGreaterThan(0);
     expect(playhead()).toBeLessThan(1);
-    expect(parseFloat(clock.progress.style.width)).toBe(playhead());
+    expect(fill()).toBe(playhead());
     expect(clock.motionFrame).not.toBe(null);
     update({ cycle: 160 });
     expect(clock.passLabel.textContent).toBe('Pass 2');
@@ -575,7 +576,7 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     clock.update();
     expect(clock.toggle.title).toBe('Elapsed: 01:00');
     expect(clock.toggle.textContent).toContain(' · +00:23 ');
-    expect(railFraction(clock.livePosition.current, clock.span)).toBe(1);
+    expect(fill()).toBe(100);
     const runningOrigin = clock.startedAt;
     update({ cycle: 350, bpm: 140, beatsPerCycle: 3 });
     expect(clock.values.cycle.textContent).toBe('350');
@@ -825,7 +826,7 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     update({ session: 'fixture-b' });
     expect(clock.toggle.title).toBe('Elapsed: 00:00');
     expect(clock.toggle.textContent).toContain(' · +07:30 ');
-    expect(railFraction(clock.livePosition.current, clock.span)).toBe(1);
+    expect(fill()).toBe(100);
     expect(writes).toEqual([]);
   });
 
@@ -909,7 +910,7 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     update({ cycle: 160.13 });
     expect(playhead()).toBe(100);
     expect(playhead() >= before).toBe(true);
-    expect(parseFloat(clock.progress.style.width)).toBe(playhead());
+    expect(fill()).toBe(playhead());
     expect(clock.overflow.hidden).toBe(false);
     expect(clock.rail.getAttribute('aria-valuetext')).toContain('Beyond bar · ends at cycle 160');
     expect(clock.rail.getAttribute('aria-valuetext')).toContain('Cycle 160');
@@ -1659,11 +1660,14 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     expect(injected[0]).toContain('let tidalPulsarToken = ' + JSON.stringify(clockPackage.token));
     expect(injected[0]).toContain('pulsarStart tidalPulsarToken tidal');
     const token = clockPackage.token;
+    const started = clockPackage.dashboard;
+    expect(started.panel).toBeTruthy();
     atom.commands.dispatch(workspace, 'pulsar-tidal-clock:start-clock');
     expect(injected.length).toBe(1);
     atom.commands.dispatch(workspace, 'pulsar-tidal-clock:stop-clock');
     expect(injected[1]).toBe('tidalPulsarStop ' + JSON.stringify(token));
-    expect(clock.panel).toBe(null);
+    expect(started.panel).toBe(null);
+    expect(clockPackage.dashboard).toBe(null);
   });
 
   it('cleans up a partially started dashboard when status-bar attachment fails', () => {

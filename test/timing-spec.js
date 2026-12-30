@@ -1,7 +1,7 @@
 'use strict';
 // Opt-in renderer timing measurement. Run with Pulsar's disposable spec config.
-// CLOCK_TIMING_PACKAGE may point at a frozen baseline package; CLOCK_TIMING_OUT
-// must be a dedicated evidence directory.
+// CLOCK_TIMING_PACKAGE may point at a checkout with the same dashboard layout.
+// Run an older baseline with its own timing spec. Use a dedicated CLOCK_TIMING_OUT.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

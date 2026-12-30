@@ -183,7 +183,13 @@ let pulsarMillis :: IO Integer
             (c,bpm) <- sample
             ok <- controllable
             (link,linkRevision) <- linkState
-            pulsarAtomic dir "state" (unlines ["5",name,show (seq :: Integer),show now,show c,show bpm,show (realToFrac (cBeatsPerCycle cfg) :: Double),link,if ok then "online" else "conflict",id,status,msg,show revision,value,show sectionRevision,sizes,proof,show linkRevision])
+            pulsarAtomic dir "state" (unlines
+              [ "5", name, show (seq :: Integer), show now
+              , show c, show bpm, show (realToFrac (cBeatsPerCycle cfg) :: Double), link, if ok then "online" else "conflict"
+              , id, status, msg
+              , show revision, value, show sectionRevision, sizes
+              , proof, show linkRevision
+              ])
             PulsarRef.writeIORef published (seq,now,(id,status,msg))
             PulsarThread.threadDelay 250000
             heartbeat (seq+1)

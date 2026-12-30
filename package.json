@@ -5,7 +5,7 @@
   "files": [
     "LICENSE", "NOTICE.md",
     "README.md", "CHANGELOG.md", "clock.tidal",
-    "lib/bridge.js", "lib/main.js", "lib/position.js", "lib/transport.js",
+    "lib/bridge.js", "lib/main.js", "lib/dashboard.js", "lib/position.js", "lib/transport.js",
     "menus/tidal-clock.json", "styles/tidal-clock.less",
     "docs/user-guide.md", "docs/troubleshooting.md", "docs/testing.md", "docs/transport-service.md",
     "docs/dashboard.png", "docs/variable-sections.png", "docs/Silent.hs"

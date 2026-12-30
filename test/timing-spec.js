@@ -9,7 +9,9 @@ const crypto = require('crypto');
 const { trackedChild, childDetails, shutdownChild, waitFor, fixtureSpec } = require('./ghci-shutdown');
 const root = path.resolve(process.env.CLOCK_TIMING_PACKAGE || path.join(__dirname, '..'));
 const out = process.env.CLOCK_TIMING_OUT;
-const clock = require(path.join(root, 'lib/main'));
+const clockPackage = require(path.join(root, 'lib/main'));
+const Dashboard = require(path.join(root, 'lib/dashboard'));
+let clock;
 const { Bridge } = require(path.join(root, 'lib/bridge'));
 const { parseSetLength } = require(path.join(root, 'lib/position'));
 
@@ -25,7 +27,7 @@ describe('Opt-in actual renderer timing', () => {
   let activated, poll, observer, frameId, firstReady, attachedAt, finished = false, fault;
   let simulation, frozenSample, sequence = -1, phase = 'steady';
   const events = [];
-  const sourceHashes = Object.fromEntries(['lib/main.js', 'lib/bridge.js', 'lib/position.js', 'clock.tidal', 'styles/tidal-clock.less']
+  const sourceHashes = Object.fromEntries(['lib/main.js', 'lib/dashboard.js', 'lib/transport.js', 'lib/bridge.js', 'lib/position.js', 'clock.tidal', 'styles/tidal-clock.less']
     .map(file => [file, crypto.createHash('sha256').update(fs.readFileSync(path.join(root, file))).digest('hex')]));
   const reads = [], frames = [], publications = [];
   const token = crypto.randomBytes(16).toString('hex');
@@ -133,9 +135,8 @@ describe('Opt-in actual renderer timing', () => {
     const original = atom.packages.getActivePackage.bind(atom.packages);
     spyOn(atom.packages, 'getActivePackage').andCallFake(name => name === 'tidalcycles' ?
       { mainModule: { repl: { ghci: session } } } : original(name));
-    clock.activate();
+    clockPackage.activate();
     activated = true;
-    clock.session = session;
     const read = bridge.read.bind(bridge);
     bridge.read = () => {
       const snapshot = read();
@@ -144,7 +145,7 @@ describe('Opt-in actual renderer timing', () => {
       reads.push({ ...stamp(), phase, ...snapshot, sampledAt: snapshot.sampledAt ?? raw?.sampledAt });
       return snapshot;
     };
-    clock.bridge = bridge;
+    clock = clockPackage.dashboard = new Dashboard(clockPackage, session, bridge);
     workspace = atom.views.getView(atom.workspace);
     document.getElementById('jasmine-content').appendChild(workspace);
     workspace.style.width = '100%';
@@ -164,7 +165,7 @@ describe('Opt-in actual renderer timing', () => {
       clearInterval(poll);
       clearInterval(observer);
       cancelAnimationFrame(frameId);
-      if (activated) clock.deactivate();
+      if (activated) clockPackage.deactivate();
       style?.remove();
       workspace?.remove();
     } finally {

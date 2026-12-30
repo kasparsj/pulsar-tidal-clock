@@ -2,12 +2,13 @@
 const { railFraction } = require('../lib/position');
 const fs = require('fs');
 const path = require('path');
-const clock = require('../lib/main');
+const clockPackage = require('../lib/main');
+const Dashboard = require('../lib/dashboard');
 
 // Run through Pulsar's isolated spec runner with a synthetic bridge. This test
 // deliberately never calls the real GHCi start/stop methods or reads a live bridge.
 describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
-  let log, snapshot, writes, style, workspace, selectedSession;
+  let clock, log, snapshot, writes, style, workspace, selectedSession;
   const session = { process: { stdin: { writable: true }, killed: false, exitCode: null, signalCode: null }, writeLine() {} };
   const input = value => { clock.editorInput.value = value; clock.editorForm.dispatchEvent(new Event('submit', { cancelable: true })); };
   const publish = patch => {
@@ -58,14 +59,14 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     snapshot = { status: 'online', session: 'fixture-a', sequence: 10, sampledAt: Date.now(), cycle: 172.5, bpm: 128, beatsPerCycle: 4, link: false, linkRevision: 1, ack: { id: '', status: 'none', message: '' } };
     const original = atom.packages.getActivePackage.bind(atom.packages);
     spyOn(atom.packages, 'getActivePackage').andCallFake(name => name === 'tidalcycles' ? { mainModule: { repl: { ghci: selectedSession } } } : original(name));
-    clock.activate();
-    clock.session = session;
-    clock.bridge = { read: () => snapshot, send: (_snapshot, action, value) => { const id = 'request-' + writes.length; writes.push({ id, action, value }); return id; } };
+    clockPackage.activate();
+    const bridge = { read: () => snapshot, send: (_snapshot, action, value) => { const id = 'request-' + writes.length; writes.push({ id, action, value }); return id; } };
     workspace = atom.views.getView(atom.workspace);
     const jasmineContent = document.getElementById('jasmine-content');
     jasmineContent.appendChild(workspace);
     workspace.style.width = '100%';
     workspace.style.height = '100%';
+    clock = clockPackage.dashboard = new Dashboard(clockPackage, session, bridge);
     clock.createDisplay();
     clock.setPanelVisible(true);
     clock.update();
@@ -75,13 +76,13 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
   });
 
   afterEach(() => {
-    clock.deactivate();
+    clockPackage.deactivate();
     style?.remove();
     workspace?.remove();
   });
 
   it('keeps service requests behind the same Link confirmation and stops delivery on disposal', () => {
-    const api = clock.provideClock();
+    const api = clockPackage.provideClock();
     const seen = [];
     const subscription = api.subscribe(value => seen.push(value));
     const initial = api.snapshot();
@@ -107,8 +108,8 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     const count = seen.length;
     ack(writes[0].id, 'applied', 'OK');
     expect(seen.length).toBe(count);
-    clock.stop();
-    expect(clock.linkButton).toBeNull();
+    clockPackage.stop();
+    expect(clockPackage.dashboard).toBeNull();
     expect(api.snapshot()).toBe(null);
   });
 
@@ -151,8 +152,8 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     expect(clock.editButtons.bpm.disabled).toBe(true);
     expect(clock.rail.getAttribute('aria-disabled')).toBe('true');
     expect(clock.previousSectionButton.disabled).toBe(true);
-    expect(() => clock.provideClock().request(clock.provideClock().snapshot(), 'link-enable')).toThrow();
-    expect(() => clock.provideClock().request(clock.provideClock().snapshot(), 'seek', 1)).toThrow();
+    expect(() => clockPackage.provideClock().request(clockPackage.provideClock().snapshot(), 'link-enable')).toThrow();
+    expect(() => clockPackage.provideClock().request(clockPackage.provideClock().snapshot(), 'seek', 1)).toThrow();
     expect(writes.length).toBe(2);
     expect(clock.hushButton.disabled).toBe(false);
     clock.hushButton.click();
@@ -164,7 +165,7 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
   });
 
   it('exposes all explicit and toggle Link commands through the transport and package commands', () => {
-    const api = clock.provideClock();
+    const api = clockPackage.provideClock();
     expect(api.request(api.snapshot(), 'link-enable')).toBe('request-0');
     expect(writes[0].action).toBe('link-enable');
     update({ link: true, ack: { id: writes[0].id, status: 'applied', message: 'Enabled' } });
@@ -396,7 +397,7 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
   });
 
   it('defaults to passes on late attachment and rolls over without resetting elapsed or sending commands', () => {
-    expect(clock.config.endBehavior.default).toBe('passes');
+    expect(clockPackage.config.endBehavior.default).toBe('passes');
     expect(clock.behaviorInput.value).toBe('passes');
     expect(clock.livePosition.pass).toBe(2);
     expect(clock.livePosition.current).toBe(12.5);
@@ -968,7 +969,7 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     expect(clock.anchor.sample.sequence).toBe(sequence + 1);
     expect(clock.span).toBe(160);
     expect(clock.playhead.hidden).toBe(false);
-    clock.stop();
+    clockPackage.stop();
     expect(clock.motionFrame).toBe(null);
   });
 
@@ -1648,16 +1649,16 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
   });
 
   it('uses the menu commands to start and stop only the selected session', () => {
-    clock.stop();
+    clockPackage.stop();
     const injected = [];
     spyOn(session, 'writeLine').andCallFake(line => injected.push(line));
     const { Bridge } = require('../lib/bridge');
     spyOn(Bridge.prototype, 'read').andCallFake(() => snapshot);
     atom.commands.dispatch(workspace, 'pulsar-tidal-clock:start-clock');
     expect(injected.length).toBe(1);
-    expect(injected[0]).toContain('let tidalPulsarToken = ' + JSON.stringify(clock.token));
+    expect(injected[0]).toContain('let tidalPulsarToken = ' + JSON.stringify(clockPackage.token));
     expect(injected[0]).toContain('pulsarStart tidalPulsarToken tidal');
-    const token = clock.token;
+    const token = clockPackage.token;
     atom.commands.dispatch(workspace, 'pulsar-tidal-clock:start-clock');
     expect(injected.length).toBe(1);
     atom.commands.dispatch(workspace, 'pulsar-tidal-clock:stop-clock');
@@ -1665,12 +1666,70 @@ describe('Tidal clock dashboard (Pulsar renderer, simulated bridge)', () => {
     expect(clock.panel).toBe(null);
   });
 
+  it('cleans up a partially started dashboard when status-bar attachment fails', () => {
+    clockPackage.stop();
+    const api = clockPackage.provideClock();
+    const notify = spyOn(atom.notifications, 'addError');
+    const attach = atom.workspace.addTopPanel.bind(atom.workspace);
+    let panel;
+    spyOn(atom.workspace, 'addTopPanel').andCallFake(options => {
+      panel = attach(options);
+      spyOn(panel, 'destroy').andCallThrough();
+      return panel;
+    });
+    const statusBar = clockPackage.consumeStatusBar({ addRightTile() { throw new Error('test tile failure'); } });
+    const lines = [];
+    spyOn(session, 'writeLine').andCallFake(line => lines.push(line));
+
+    clockPackage.start();
+
+    expect(notify.callCount).toBe(1);
+    expect(panel.destroy.callCount).toBe(1);
+    expect(clockPackage.dashboard).toBe(null);
+    expect(clockPackage.timer).toBe(null);
+    expect(lines[1]).toMatch(/^tidalPulsarStop /);
+    expect(api.snapshot()).toBe(null);
+    statusBar.dispose();
+  });
+
+  it('withdraws on stop and rejects retained callbacks after a synchronous restart', () => {
+    const api = clockPackage.provideClock();
+    const stale = clock;
+    const oldFrame = api.snapshot();
+    const seen = [];
+    const { Bridge } = require('../lib/bridge');
+    spyOn(Bridge.prototype, 'read').andCallFake(() => snapshot);
+    const send = spyOn(Bridge.prototype, 'send').andReturn('new-request');
+
+    const listener = api.subscribe(frame => {
+      seen.push(frame);
+      if (frame && frame.session === 'fixture-b' && clockPackage.dashboard === stale) {
+        expect(() => api.request(oldFrame, 'hush')).toThrow();
+        expect(() => api.request(frame, 'seek', 1)).toThrow();
+        clockPackage.stop();
+        clockPackage.start();
+      }
+    });
+    clock.editButtons.cycle.click();
+    update({ session: 'fixture-b' });
+    expect(seen).toContain(null);
+    expect(clockPackage.provideClock()).toBe(api);
+    expect(clockPackage.dashboard).not.toBe(stale);
+    expect(api.snapshot().session).toBe('fixture-b');
+    expect(api.snapshot()).not.toBe(oldFrame);
+    stale.update();
+    stale.hushButton.click();
+    expect(send.callCount).toBe(0);
+    expect(api.request(api.snapshot(), 'hush')).toBe('new-request');
+    listener.dispose();
+  });
+
   it('rejects a stale selected session immediately before dispatch', () => {
     selectedSession = null;
     clock.hushButton.click();
     expect(writes.length).toBe(0);
     expect(clock.panel).toBe(null);
-    expect(clock.timer).toBe(null);
+    expect(clockPackage.timer).toBe(null);
   });
 
   it('blocks competing accepted commands and times out without replaying', () => {
